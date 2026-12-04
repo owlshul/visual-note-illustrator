@@ -184,7 +184,59 @@ export class VisualNoteIllustratorSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName("Brave Image Search (Optional, 2,000 free/month)")
+      .setName("Serper Google Images (2,500 free, no credit card)")
+      .setDesc("Real Google Images JSON API from serper.dev. Works on both MacBook and iPad.")
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.settings.enableSerper)
+          .onChange(async (val) => {
+            this.plugin.settings.enableSerper = val;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Serper API key (Optional)")
+      .setDesc("Get a free 2,500-query key at serper.dev (stored only on this device).")
+      .addText((text) => {
+        text.inputEl.type = "password";
+        text.inputEl.autocomplete = "off";
+        text
+          .setPlaceholder("Serper API key...")
+          .setValue(this.plugin.keys.serperApiKey)
+          .onChange(async (val) => {
+            this.plugin.keys.serperApiKey = val.trim();
+            this.plugin.saveKeys();
+          });
+      });
+
+    new Setting(containerEl)
+      .setName("SearXNG (Self-hosted, unlimited free)")
+      .setDesc("Enable when pointing to your own SearXNG instance URL below.")
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.settings.enableSearxng)
+          .onChange(async (val) => {
+            this.plugin.settings.enableSearxng = val;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("SearXNG base URL")
+      .setDesc("Example: https://your-searxng.onrender.com (must have JSON format enabled).")
+      .addText((text) =>
+        text
+          .setPlaceholder("https://your-searxng-instance")
+          .setValue(this.plugin.settings.searxngUrl)
+          .onChange(async (val) => {
+            this.plugin.settings.searxngUrl = val.trim();
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Brave Image Search (Optional)")
       .setDesc("Enable when you add a Brave Search API key below.")
       .addToggle((toggle) =>
         toggle

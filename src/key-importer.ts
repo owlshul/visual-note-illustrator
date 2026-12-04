@@ -149,6 +149,9 @@ export async function discoverSharedApiKeys(app: App): Promise<ImportedKeysResul
             } else if (k === "OPENAI_API_KEY" && !result.keys.openaiApiKey) {
               result.keys.openaiApiKey = v;
               added = true;
+            } else if (k === "SERPER_API_KEY" && !result.keys.serperApiKey) {
+              result.keys.serperApiKey = v;
+              added = true;
             } else if (k === "BRAVE_API_KEY" && !result.keys.braveApiKey) {
               result.keys.braveApiKey = v;
               added = true;
@@ -177,6 +180,7 @@ export function mergeKeysWithShared(
     openrouterApiKey:
       manualKeys.openrouterApiKey.trim() || shared.openrouterApiKey?.trim() || "",
     openaiApiKey: manualKeys.openaiApiKey.trim() || shared.openaiApiKey?.trim() || "",
+    serperApiKey: manualKeys.serperApiKey.trim() || shared.serperApiKey?.trim() || "",
     braveApiKey: manualKeys.braveApiKey.trim() || shared.braveApiKey?.trim() || "",
   };
 }

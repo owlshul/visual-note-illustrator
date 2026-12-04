@@ -567,6 +567,124 @@ export async function searchBraveImages(
   }
 }
 
+export async function searchSerperImages(
+  query: string,
+  serperApiKey: string,
+  http: HttpRequestFn
+): Promise<ImageCandidate[]> {
+  if (!serperApiKey.trim()) return [];
+  try {
+    const res = await http({
+      url: "https://google.serper.dev/images",
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-API-KEY": serperApiKey.trim(),
+      },
+      body: JSON.stringify({ q: query, num: 6 }),
+    });
+    if (res.status < 200 || res.status >= 300 || !res.json) return [];
+
+    const items = (
+      res.json as {
+        images?: Array<{
+          title?: string;
+          imageUrl?: string;
+          imageWidth?: number;
+          imageHeight?: number;
+          thumbnailUrl?: string;
+          source?: string;
+          domain?: string;
+        }>;
+      }
+    ).images;
+
+    if (!Array.isArray(items)) return [];
+
+    const results: ImageCandidate[] = [];
+    for (const item of items) {
+      const imgUrl = item.imageUrl;
+      const title = item.title || query;
+      if (!imgUrl || !isAcceptableCandidate(imgUrl, title)) continue;
+      const w = item.imageWidth ?? 0;
+      const h = item.imageHeight ?? 0;
+      if (w > 0 && w < 220) continue;
+
+      results.push({
+        url: imgUrl,
+        thumbnailUrl: item.thumbnailUrl || imgUrl,
+        title,
+        source: "Serper",
+        width: w,
+        height: h,
+        description: item.source || item.domain,
+      });
+    }
+    return results;
+  } catch {
+    return [];
+  }
+}
+
+export async function searchSearxngImages(
+  query: string,
+  baseUrl: string,
+  http: HttpRequestFn
+): Promise<ImageCandidate[]> {
+  const cleanBase = baseUrl.trim().replace(/\/+$/, "");
+  if (!cleanBase) return [];
+  const url =
+    `${cleanBase}/search?` +
+    new URLSearchParams({
+      q: query,
+      categories: "images",
+      format: "json",
+      safesearch: "1",
+    }).toString();
+
+  try {
+    const res = await http({
+      url,
+      method: "GET",
+      headers: { Accept: "application/json" },
+    });
+    if (res.status < 200 || res.status >= 300 || !res.json) return [];
+
+    const items = (
+      res.json as {
+        results?: Array<{
+          title?: string;
+          img_src?: string;
+          thumbnail_src?: string;
+          url?: string;
+          resolution?: string;
+        }>;
+      }
+    ).results;
+
+    if (!Array.isArray(items)) return [];
+
+    const results: ImageCandidate[] = [];
+    for (const item of items.slice(0, 8)) {
+      const imgUrl = item.img_src;
+      const title = item.title || query;
+      if (!imgUrl || !isAcceptableCandidate(imgUrl, title)) continue;
+      results.push({
+        url: imgUrl,
+        thumbnailUrl: item.thumbnail_src || imgUrl,
+        title,
+        source: "SearXNG",
+        width: 0,
+        height: 0,
+        description: item.url,
+      });
+    }
+    return results;
+  } catch {
+    return [];
+  }
+}
+
 export async function findCandidatesForSuggestion(
   suggestion: VisualConceptSuggestion,
   settings: VisualPluginSettings,
@@ -592,9 +710,15 @@ export async function findCandidatesForSuggestion(
     if (exactList.length > 0) pushUnique(exactList);
   }
 
-  // 2. Wikipedia + Wikimedia Commons (+ Brave if enabled) across search queries
+  // 2. Serper (Google Images) / SearXNG / Wikipedia / Wikimedia / Brave across search queries
   for (const query of suggestion.searchQueries) {
     const tasks: Array<Promise<ImageCandidate[]>> = [];
+    if (settings.enableSerper && keys.serperApiKey.trim()) {
+      tasks.push(searchSerperImages(query, keys.serperApiKey, http));
+    }
+    if (settings.enableSearxng && settings.searxngUrl.trim()) {
+      tasks.push(searchSearxngImages(query, settings.searxngUrl, http));
+    }
     if (settings.enableBrave && keys.braveApiKey.trim()) {
       tasks.push(searchBraveImages(query, keys.braveApiKey, http));
     }

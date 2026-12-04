@@ -1,5 +1,12 @@
 import { App, Modal, Notice } from "obsidian";
-import { searchBraveImages, searchOpenverse, searchWikimediaCommons, searchWikipediaImages } from "./image-search";
+import {
+  searchBraveImages,
+  searchOpenverse,
+  searchSearxngImages,
+  searchSerperImages,
+  searchWikimediaCommons,
+  searchWikipediaImages,
+} from "./image-search";
 import type {
   DeviceApiKeys,
   HttpRequestFn,
@@ -286,6 +293,12 @@ export class VisualPreviewModal extends Modal {
 
   private async customSearch(query: string): Promise<ImageCandidate[]> {
     const tasks: Array<Promise<ImageCandidate[]>> = [];
+    if (this.settings.enableSerper && this.keys.serperApiKey.trim()) {
+      tasks.push(searchSerperImages(query, this.keys.serperApiKey, this.http));
+    }
+    if (this.settings.enableSearxng && this.settings.searxngUrl.trim()) {
+      tasks.push(searchSearxngImages(query, this.settings.searxngUrl, this.http));
+    }
     if (this.settings.enableBrave && this.keys.braveApiKey.trim()) {
       tasks.push(searchBraveImages(query, this.keys.braveApiKey, this.http));
     }

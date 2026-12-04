@@ -15,6 +15,9 @@ export interface VisualPluginSettings {
   enableWikipedia: boolean;
   enableWikimedia: boolean;
   enableOpenverse: boolean;
+  enableSerper: boolean;
+  enableSearxng: boolean;
+  searxngUrl: string;
   enableBrave: boolean;
 }
 
@@ -33,6 +36,9 @@ export const DEFAULT_SETTINGS: VisualPluginSettings = {
   enableWikipedia: true,
   enableWikimedia: true,
   enableOpenverse: true,
+  enableSerper: true,
+  enableSearxng: false,
+  searxngUrl: "",
   enableBrave: false,
 };
 
@@ -41,6 +47,7 @@ export interface DeviceApiKeys {
   groqApiKey: string;
   openrouterApiKey: string;
   openaiApiKey: string;
+  serperApiKey: string;
   braveApiKey: string;
 }
 
@@ -49,6 +56,7 @@ export const DEFAULT_KEYS: DeviceApiKeys = {
   groqApiKey: "",
   openrouterApiKey: "",
   openaiApiKey: "",
+  serperApiKey: "",
   braveApiKey: "",
 };
 
@@ -88,7 +96,13 @@ export interface VisualConceptSuggestion {
   contextExcerpt?: string;
 }
 
-export type ImageSourceName = "Wikipedia" | "Wikimedia" | "Openverse" | "Brave";
+export type ImageSourceName =
+  | "Wikipedia"
+  | "Wikimedia"
+  | "Openverse"
+  | "Serper"
+  | "SearXNG"
+  | "Brave";
 
 export interface ImageCandidate {
   url: string;
