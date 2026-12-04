@@ -118,6 +118,20 @@ export class VisualPreviewModal extends Modal {
       cls: "vni-card-title",
     });
 
+    const badgesWrap = topRow.createDiv({ cls: "vni-top-badges" });
+    if (item.suggestion.imageCategory) {
+      badgesWrap.createEl("span", {
+        text: item.suggestion.imageCategory,
+        cls: "vni-cat-badge",
+      });
+    }
+    if (item.evaluationScore && item.evaluationScore.total > 0) {
+      badgesWrap.createEl("span", {
+        text: `${item.evaluationScore.total}/100`,
+        cls: "vni-score-badge",
+      });
+    }
+
     const anchorText =
       item.suggestion.anchorHeading
         ? `Under: ${item.suggestion.anchorHeading}`
@@ -129,8 +143,8 @@ export class VisualPreviewModal extends Modal {
     if (item.relevanceNote) {
       card.createDiv({
         text: item.enabled
-          ? `Why this fits: ${item.relevanceNote}`
-          : `Auto-skipped (low relevance): ${item.relevanceNote}`,
+          ? `Evaluator: ${item.relevanceNote}`
+          : `Skipped: ${item.relevanceNote}`,
         cls: item.enabled ? "vni-relevance-note" : "vni-relevance-warn",
       });
     }
@@ -164,7 +178,10 @@ export class VisualPreviewModal extends Modal {
       });
 
       const metaRow = previewBox.createDiv({ cls: "vni-meta-row" });
-      metaRow.createEl("span", { text: cand.source, cls: "vni-badge" });
+      metaRow.createEl("span", {
+        text: cand.license ? `${cand.source} · ${cand.license}` : cand.source,
+        cls: "vni-badge",
+      });
       if (cand.width && cand.height) {
         metaRow.createEl("span", {
           text: `${cand.width}×${cand.height}`,

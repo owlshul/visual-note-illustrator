@@ -196,6 +196,7 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
           caption: ranked.improvedCaption ?? suggestion.caption,
           widthPx: this.settings.imageWidthPx,
           relevanceNote: ranked.relevanceNote,
+          evaluationScore: ranked.scoreBreakdown,
         });
       }
 

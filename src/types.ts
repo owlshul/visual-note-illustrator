@@ -52,22 +52,39 @@ export const DEFAULT_KEYS: DeviceApiKeys = {
   braveApiKey: "",
 };
 
+export type VisualCategory =
+  | "HISTORICAL PHOTOGRAPHS"
+  | "PORTRAITS"
+  | "HISTORICAL DOCUMENTS"
+  | "MAPS"
+  | "POLITICAL CARTOONS AND POSTERS"
+  | "CONCEPTUAL DIAGRAMS"
+  | "CONTEMPORARY PHOTOGRAPHS";
+
+export type VisualPriority = "high" | "medium" | "low";
+
 export interface VisualConceptSuggestion {
   id: string;
   concept: string;
+  relatedText: string;
   /** Heading text (without #) or exact line snippet to place the image right below */
   anchorHeading?: string;
   anchorSnippet?: string;
   /** Exact Wikipedia article title if applicable (e.g. "Magna Carta") */
   wikipediaTitle?: string;
-  /** What the ideal image should depict (e.g. diagram, primary manuscript, painting) */
-  visualGoal: string;
-  /** What generic clutter to avoid (e.g. flags, logos, blank maps) */
-  avoid?: string;
+  /** What the ideal image must communicate (Visual Research Stage 1) */
+  visualObjective: string;
+  imageCategory: string;
+  primarySearchQuery: string;
+  alternativeSearchQueries: string[];
   searchQueries: string[];
+  preferredSources: string[];
+  placementInstruction: string;
+  academicRelevance: string;
+  historicalAccuracyRequirements: string[];
+  priority: VisualPriority;
   caption: string;
-  reason: string;
-  /** Surrounding excerpt from the note used for relevance judging */
+  /** Surrounding excerpt from the note used for Stage 2 evaluation */
   contextExcerpt?: string;
 }
 
@@ -82,7 +99,18 @@ export interface ImageCandidate {
   height: number;
   mime?: string;
   description?: string;
+  license?: string;
   attribution?: string;
+}
+
+export interface ScoreBreakdown {
+  conceptualRelevance: number; // /30
+  historicalAccuracy: number; // /25
+  sourceCredibility: number; // /20
+  visualClarity: number; // /15
+  resolutionUsability: number; // /10
+  total: number; // /100
+  licenseEligible: boolean;
 }
 
 export interface PlannedVisualItem {
@@ -93,6 +121,7 @@ export interface PlannedVisualItem {
   caption: string;
   widthPx: number;
   relevanceNote?: string;
+  evaluationScore?: ScoreBreakdown;
 }
 
 export interface HttpResponseData {

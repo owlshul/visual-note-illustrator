@@ -57,6 +57,33 @@
   font-size: 1em;
 }
 
+.vni-top-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.vni-cat-badge {
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background-color: var(--background-primary);
+  color: var(--text-muted);
+  border: 1px solid var(--background-modifier-border);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.vni-score-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background-color: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
 .vni-anchor-hint {
   color: var(--text-muted);
   font-size: var(--font-ui-smaller);

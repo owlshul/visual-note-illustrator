@@ -43,6 +43,7 @@ const BLOCKED_PATTERNS = [
   /crest/i,
   /roundel/i,
   /map[_ -]symbol/i,
+  /symbol[_ -]/i,
   /icon[_ -]/i,
   /[_-]icon\./i,
   /voting[_ -]box/i,
@@ -214,6 +215,7 @@ export async function lookupExactWikipediaTitle(
                     extmetadata?: {
                       ImageDescription?: { value?: string };
                       ObjectName?: { value?: string };
+                      LicenseShortName?: { value?: string };
                     };
                   }>;
                 }
@@ -243,6 +245,7 @@ export async function lookupExactWikipediaTitle(
               info.extmetadata?.ImageDescription?.value ||
               info.extmetadata?.ObjectName?.value ||
               "";
+            const license = info.extmetadata?.LicenseShortName?.value;
             out.push({
               url: downloadUrl,
               thumbnailUrl: info.thumburl ?? downloadUrl,
@@ -252,6 +255,7 @@ export async function lookupExactWikipediaTitle(
               height: h,
               mime: info.mime,
               description: rawDesc ? stripHtml(rawDesc).slice(0, 240) : undefined,
+              license: license ? stripHtml(license) : undefined,
             });
           }
         }
@@ -387,6 +391,7 @@ export async function searchWikimediaCommons(
                 extmetadata?: {
                   ImageDescription?: { value?: string };
                   ObjectName?: { value?: string };
+                  LicenseShortName?: { value?: string };
                 };
               }>;
             }
@@ -422,6 +427,7 @@ export async function searchWikimediaCommons(
         info.extmetadata?.ImageDescription?.value ||
         info.extmetadata?.ObjectName?.value ||
         "";
+      const license = info.extmetadata?.LicenseShortName?.value;
 
       results.push({
         url: downloadUrl,
@@ -432,6 +438,7 @@ export async function searchWikimediaCommons(
         height: h,
         mime: info.mime,
         description: rawDesc ? stripHtml(rawDesc).slice(0, 220) : undefined,
+        license: license ? stripHtml(license) : undefined,
       });
     }
     return results;
@@ -468,6 +475,8 @@ export async function searchOpenverse(
           title?: string;
           width?: number;
           height?: number;
+          license?: string;
+          license_version?: string;
           attribution?: string;
         }>;
       }
@@ -483,6 +492,7 @@ export async function searchOpenverse(
       const h = item.height ?? 0;
       if (w > 0 && w < 220) continue;
 
+      const license = [item.license, item.license_version].filter(Boolean).join(" ").toUpperCase();
       results.push({
         url: item.url,
         thumbnailUrl: item.thumbnail || item.url,
@@ -490,6 +500,7 @@ export async function searchOpenverse(
         source: "Openverse",
         width: w,
         height: h,
+        license: license || undefined,
         attribution: item.attribution,
       });
     }

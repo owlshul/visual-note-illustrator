@@ -3,21 +3,20 @@ import type {
   DeviceApiKeys,
   HttpRequestFn,
   ImageCandidate,
+  ScoreBreakdown,
   VisualConceptSuggestion,
   VisualPluginSettings,
+  VisualPriority,
 } from "./types";
 
 function detectMimeFromBytes(bytes: Uint8Array): string | null {
   if (bytes.length < 12) return null;
-  // PNG: 89 50 4E 47
   if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
     return "image/png";
   }
-  // JPEG: FF D8 FF
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
     return "image/jpeg";
   }
-  // WebP: RIFF....WEBP
   if (
     bytes[0] === 0x52 &&
     bytes[1] === 0x49 &&
@@ -30,15 +29,10 @@ function detectMimeFromBytes(bytes: Uint8Array): string | null {
   ) {
     return "image/webp";
   }
-  // GIF: GIF87a / GIF89a
   if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) {
     return "image/gif";
   }
   return null;
-}
-
-function toLightweightThumbUrl(url: string, targetWidth = 400): string {
-  return url.replace(/\/(\d+)px-([^/?]+)(\?.*)?$/, `/${targetWidth}px-$2$3`);
 }
 
 function stripFrontmatterAndImages(markdown: string): string {
@@ -134,41 +128,80 @@ function findContextExcerpt(
         .replace(/[=*_`~#>\[\]]/g, "")
         .trim();
       if (norm.includes(target)) {
-        return lines.slice(Math.max(0, i - 1), Math.min(lines.length, i + 6)).join("\n").slice(0, 700);
+        return lines.slice(Math.max(0, i - 1), Math.min(lines.length, i + 6)).join("\n").slice(0, 750);
       }
     }
   }
   return markdownBody.slice(0, 500);
 }
 
-function buildPrompt(noteTitle: string, markdownBody: string, maxImages: number): string {
+const STAGE1_SYSTEM_INSTRUCTION = `# ROLE: Academic Visual Researcher
+
+You are an expert academic visual researcher working for an AI-powered Obsidian knowledge management system.
+Your task is to analyse academic notes and identify the most relevant, informative and contextually accurate images that can be inserted directly into the notes.
+Your objective is NOT to find decorative images. Your objective is to find images that improve conceptual understanding, historical context, visual memory and academic comprehension.
+
+## 1. UNDERSTAND THE CONTENT
+Read the supplied Markdown note carefully. Identify:
+- Main topic and academic discipline.
+- Major thinkers, scholars and historical personalities.
+- Important theories and concepts.
+- Historical events and developments.
+- Geographical locations and political institutions.
+- Relationships, mechanisms and theoretical arguments.
+Understand the actual meaning of each paragraph before searching. Do not rely exclusively on headings or keywords.
+
+## 2. IDENTIFY VISUAL OPPORTUNITIES
+Select the most appropriate visual category:
+A. HISTORICAL PHOTOGRAPHS (authentic historical events, political movements, diplomatic conferences, institutions)
+B. PORTRAITS (authentic historically verified photographs or paintings of central thinkers/leaders—NEVER minor citations!)
+C. HISTORICAL DOCUMENTS (original manuscripts, treaties, constitutional documents, frontispieces, archival material)
+D. MAPS (historical territorial maps, geopolitical maps, borders, alliances, regional administrative maps)
+E. POLITICAL CARTOONS AND POSTERS (historical propaganda, cartoons, movement posters)
+F. CONCEPTUAL DIAGRAMS (theoretical relationships, institutional structures, frameworks—ONLY suggest if real existing diagrams are likely findable)
+G. CONTEMPORARY PHOTOGRAPHS (modern political institutions, international organisations, real-world landmarks)
+
+## 3. CONSTRUCT SEARCH QUERIES
+1. Identify what the image needs to communicate, then build a highly specific search query around that visual objective.
+2. Include relevant historical period, geographical context, or personality wherever necessary.
+3. Prefer authentic primary historical material. Do not search merely for a generic topic word (e.g. search "Cuban Missile Crisis 1962 archival reconnaissance photographs" instead of "Cold War"; "1955 Bandung Conference archival photograph Nehru Nasser Sukarno" instead of "NAM").
+4. NEVER suggest flags, coats of arms, national seals/emblems (such as State Emblem of India), simple logos, signatures, or blank outline maps.
+5. NEVER pick a person who is only name-dropped as a secondary citation in a paragraph about something else.
+6. Provide:
+   - primary_search_query (main specific query)
+   - alternative_search_queries (2 items: an alternative contextual query AND an archival/primary-source query)
+   - wikipedia_title (exact English Wikipedia article title if a real Wikipedia page covers this subject/document/map/event, or empty string)
+
+## 4. IMAGE PLACEMENT & DENSITY
+Prioritise quality over quantity. Do not force an image into every paragraph. Avoid interrupting a continuous argument unnecessarily.
+Include exact verbatim anchor_heading (without # or ==) and related_text (exact verbatim snippet from the note) so the image can be placed cleanly right below the right paragraph.
+
+## 5. OUTPUT FORMAT
+Return ONLY a valid JSON array. Every object MUST include:
+{
+  "concept": "",
+  "related_text": "",
+  "anchor_heading": "",
+  "visual_objective": "",
+  "image_category": "HISTORICAL PHOTOGRAPHS | PORTRAITS | HISTORICAL DOCUMENTS | MAPS | POLITICAL CARTOONS AND POSTERS | CONCEPTUAL DIAGRAMS | CONTEMPORARY PHOTOGRAPHS",
+  "primary_search_query": "",
+  "alternative_search_queries": ["", ""],
+  "wikipedia_title": "",
+  "preferred_sources": ["Wikipedia", "Wikimedia Commons"],
+  "placement_instruction": "",
+  "academic_relevance": "",
+  "historical_accuracy_requirements": ["", ""],
+  "priority": "high"
+}`;
+
+function buildStage1UserPrompt(noteTitle: string, markdownBody: string, maxImages: number): string {
   const truncated =
     markdownBody.length > 14000
       ? `${markdownBody.slice(0, 14000)}\n\n[Note truncated for analysis]`
       : markdownBody;
 
   return [
-    "You are a visual learning editor designing inline study visuals like ChatGPT does in its best educational explanations.",
-    `Analyze the note "${noteTitle}" and select ONLY up to ${maxImages} genuinely high-value visual moments that clarify the CORE argument of a section.`,
-    "",
-    "STRICT RELEVANCE RULES (critical):",
-    "1. NEVER pick a scholar, commentator, or person who is only name-dropped in a passing citation (e.g. if a sentence says 'McIlwain argues...' while explaining Athenian constitutionalism, do NOT show McIlwain's portrait—show the Athenian Assembly/Pnyx or Aristotle's classification!).",
-    "2. NEVER suggest flags, coats of arms, national emblems (like State Emblem of India / Ashoka Chakra), seals, logos, signatures, or blank outline maps. They add clutter, not understanding.",
-    "3. NEVER invent imaginary textbook diagrams (like 'Diagram of De Facto vs De Jure Asymmetry') that won't exist on Wikipedia/Wikimedia. Instead, pick REAL, well-documented subjects from the note that actually have iconic maps, historical photographs, landmarks, documents, or portraits on Wikipedia (e.g. 'Instrument of Accession (Jammu and Kashmir)', 'States and union territories of India', 'Seven Sister States', 'Parliament House, New Delhi', 'B. R. Ambedkar').",
-    "4. NEVER pick multiple overlapping legal clauses that point to the same generic topic. Prefer 2–4 distinct, genuinely visual moments.",
-    "",
-    "Output JSON array of objects, each with:",
-    "- `concept`: specific visual subject (e.g., 'Magna Carta (1215) Manuscript')",
-    "- `anchorHeading`: exact Markdown heading text from the note (without `#` or `==` or `**`) where it fits best",
-    "- `anchorSnippet`: exact short verbatim phrase from the paragraph it directly illustrates",
-    "- `wikipediaTitle`: best exact English Wikipedia article title for this visual (e.g., 'Magna Carta', 'Declaration of the Rights of Man and of the Citizen', 'Athenian democracy'), or empty string if none",
-    "- `visualGoal`: 1 concise sentence describing exactly what the ideal image should show",
-    "- `avoid`: what off-topic or generic images to reject (e.g., 'avoid modern UK flag, generic gavel, or minor historian portraits')",
-    "- `searchQueries`: 2 to 3 targeted Wikimedia/Wikipedia search queries",
-    "- `caption`: 1 informative study caption (12-22 words) explaining why this visual matters to the note",
-    "- `reason`: brief note explaining why this visual is central (not tangential)",
-    "",
-    "Return ONLY valid JSON.",
+    `Analyze the Obsidian note "${noteTitle}" and recommend at most ${maxImages} high-priority visual opportunities (fewer if the note has fewer genuinely visual concepts).`,
     "",
     "Note content:",
     "<<<NOTE>>>",
@@ -177,51 +210,93 @@ function buildPrompt(noteTitle: string, markdownBody: string, maxImages: number)
   ].join("\n");
 }
 
+function normalizePriority(val: unknown): VisualPriority {
+  const lower = String(val ?? "").toLowerCase().trim();
+  if (lower === "low") return "low";
+  if (lower === "medium") return "medium";
+  return "high";
+}
+
+function priorityRank(p: VisualPriority): number {
+  if (p === "high") return 0;
+  if (p === "medium") return 1;
+  return 2;
+}
+
 function normalizeSuggestions(
   rawItems: unknown[],
   maxImages: number,
   markdownBody: string
 ): VisualConceptSuggestion[] {
-  const out: VisualConceptSuggestion[] = [];
-  for (let i = 0; i < rawItems.length && out.length < maxImages; i++) {
+  const parsed: VisualConceptSuggestion[] = [];
+  for (let i = 0; i < rawItems.length; i++) {
     const item = rawItems[i] as Record<string, unknown>;
     if (!item || typeof item !== "object") continue;
 
     const concept = String(item.concept ?? "").trim();
-    const caption = String(item.caption ?? "").trim();
+    const relatedText = String(item.related_text ?? item.anchorSnippet ?? "").trim();
     const anchorHeading =
-      typeof item.anchorHeading === "string"
-        ? item.anchorHeading.replace(/^#+\s*/, "").replace(/==|\*\*/g, "").trim()
+      typeof (item.anchor_heading ?? item.anchorHeading) === "string"
+        ? String(item.anchor_heading ?? item.anchorHeading)
+            .replace(/^#+\s*/, "")
+            .replace(/==|\*\*/g, "")
+            .trim()
         : undefined;
-    const anchorSnippet =
-      typeof item.anchorSnippet === "string" ? item.anchorSnippet.trim() : undefined;
-    const wikipediaTitle =
-      typeof item.wikipediaTitle === "string" ? item.wikipediaTitle.trim() : undefined;
-    const visualGoal = String(item.visualGoal ?? concept).trim();
-    const avoid = typeof item.avoid === "string" ? item.avoid.trim() : undefined;
-    const queries = Array.isArray(item.searchQueries)
+    const visualObjective = String(item.visual_objective ?? item.visualGoal ?? concept).trim();
+    const imageCategory = String(item.image_category ?? "HISTORICAL PHOTOGRAPHS").trim();
+    const primaryQuery = String(item.primary_search_query ?? "").trim();
+    const altQueries = Array.isArray(item.alternative_search_queries)
+      ? item.alternative_search_queries.map((q) => String(q).trim()).filter(Boolean)
+      : [];
+    const fallbackQueries = Array.isArray(item.searchQueries)
       ? item.searchQueries.map((q) => String(q).trim()).filter(Boolean)
-      : concept
-      ? [concept]
       : [];
 
-    if (!concept || queries.length === 0) continue;
+    const searchQueries = Array.from(
+      new Set([primaryQuery, ...altQueries, ...fallbackQueries].filter(Boolean))
+    ).slice(0, 3);
 
-    out.push({
+    if (!concept || searchQueries.length === 0) continue;
+
+    const wikipediaTitle =
+      typeof (item.wikipedia_title ?? item.wikipediaTitle) === "string"
+        ? String(item.wikipedia_title ?? item.wikipediaTitle).trim()
+        : undefined;
+    const preferredSources = Array.isArray(item.preferred_sources)
+      ? item.preferred_sources.map((s) => String(s).trim()).filter(Boolean)
+      : ["Wikipedia", "Wikimedia Commons"];
+    const placementInstruction = String(item.placement_instruction ?? "").trim();
+    const academicRelevance = String(item.academic_relevance ?? item.reason ?? "").trim();
+    const historicalAccuracyRequirements = Array.isArray(item.historical_accuracy_requirements)
+      ? item.historical_accuracy_requirements.map((r) => String(r).trim()).filter(Boolean)
+      : [];
+    const priority = normalizePriority(item.priority);
+
+    parsed.push({
       id: `vis-${i + 1}`,
       concept,
+      relatedText,
       anchorHeading: anchorHeading || undefined,
-      anchorSnippet: anchorSnippet || undefined,
+      anchorSnippet: relatedText || undefined,
       wikipediaTitle: wikipediaTitle || undefined,
-      visualGoal,
-      avoid: avoid || undefined,
-      searchQueries: queries.slice(0, 3),
-      caption: caption || concept,
-      reason: String(item.reason ?? "").trim(),
-      contextExcerpt: findContextExcerpt(markdownBody, anchorHeading, anchorSnippet),
+      visualObjective,
+      imageCategory,
+      primarySearchQuery: primaryQuery || searchQueries[0],
+      alternativeSearchQueries: altQueries,
+      searchQueries,
+      preferredSources,
+      placementInstruction,
+      academicRelevance,
+      historicalAccuracyRequirements,
+      priority,
+      caption: academicRelevance || concept,
+      contextExcerpt: findContextExcerpt(markdownBody, anchorHeading, relatedText),
     });
   }
-  return out;
+
+  return parsed
+    .sort((a, b) => priorityRank(a.priority) - priorityRank(b.priority))
+    .slice(0, maxImages);
 }
 
 export function getActiveApiKey(provider: AiProvider, keys: DeviceApiKeys): string {
@@ -240,7 +315,8 @@ async function runGeminiRequest(
   preferredModel: string,
   parts: Array<Record<string, unknown>>,
   http: HttpRequestFn,
-  temperature = 0.25
+  temperature = 0.25,
+  systemInstruction?: string
 ): Promise<string> {
   const candidates = Array.from(
     new Set([preferredModel.trim() || "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"])
@@ -253,17 +329,22 @@ async function runGeminiRequest(
       model
     )}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
+    const payload: Record<string, unknown> = {
+      contents: [{ parts }],
+      generationConfig: {
+        temperature,
+        responseMimeType: "application/json",
+      },
+    };
+    if (systemInstruction) {
+      payload.systemInstruction = { parts: [{ text: systemInstruction }] };
+    }
+
     const res = await http({
       url,
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ parts }],
-        generationConfig: {
-          temperature,
-          responseMimeType: "application/json",
-        },
-      }),
+      body: JSON.stringify(payload),
     });
 
     if (res.status >= 200 && res.status < 300) {
@@ -291,7 +372,8 @@ async function runGeminiRequest(
 async function runProviderOnce(
   provider: AiProvider,
   apiKey: string,
-  prompt: string,
+  userPrompt: string,
+  systemPrompt: string,
   settings: VisualPluginSettings,
   http: HttpRequestFn
 ): Promise<string> {
@@ -299,9 +381,10 @@ async function runProviderOnce(
     return runGeminiRequest(
       apiKey,
       settings.geminiModel,
-      [{ text: prompt }],
+      [{ text: userPrompt }],
       http,
-      0.25
+      0.25,
+      systemPrompt
     );
   }
 
@@ -332,12 +415,8 @@ async function runProviderOnce(
       model: target.model,
       temperature: 0.25,
       messages: [
-        {
-          role: "system",
-          content:
-            "You extract high-relevance visual study concepts from notes and respond strictly with a JSON array.",
-        },
-        { role: "user", content: prompt },
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
       ],
     }),
   });
@@ -354,6 +433,9 @@ async function runProviderOnce(
   return data.choices?.[0]?.message?.content ?? "";
 }
 
+/**
+ * Stage 1 — Academic Visual Researcher
+ */
 export async function analyzeNoteForVisuals(
   noteTitle: string,
   markdown: string,
@@ -366,7 +448,7 @@ export async function analyzeNoteForVisuals(
     throw new Error("This note is too short to analyze for visual suggestions.");
   }
 
-  const prompt = buildPrompt(noteTitle, cleaned, settings.maxImagesPerNote);
+  const userPrompt = buildStage1UserPrompt(noteTitle, cleaned, settings.maxImagesPerNote);
 
   const order: AiProvider[] = Array.from(
     new Set<AiProvider>([settings.aiProvider, "gemini", "openrouter", "groq", "openai"])
@@ -382,7 +464,14 @@ export async function analyzeNoteForVisuals(
   for (const provider of order) {
     try {
       const apiKey = getActiveApiKey(provider, keys);
-      const rawText = await runProviderOnce(provider, apiKey, prompt, settings, http);
+      const rawText = await runProviderOnce(
+        provider,
+        apiKey,
+        userPrompt,
+        STAGE1_SYSTEM_INSTRUCTION,
+        settings,
+        http
+      );
       const parsed = extractJsonArray(rawText);
       const suggestions = normalizeSuggestions(parsed, settings.maxImagesPerNote, cleaned);
       if (suggestions.length > 0) {
@@ -401,11 +490,15 @@ export interface VisionRerankResult {
   accepted: boolean;
   improvedCaption?: string;
   relevanceNote?: string;
+  scoreBreakdown?: ScoreBreakdown;
 }
 
+const MIN_ACCEPT_SCORE = 65;
+
 /**
- * Inspects actual candidate thumbnails using Gemini Vision against the note excerpt
- * and visualGoal to pick the genuinely best educational match—or reject irrelevant clutter.
+ * Stage 2 — Academic Image Evaluator
+ * Evaluates actual candidate thumbnails + metadata against the note excerpt, visual objective,
+ * and historical accuracy requirements using the 100-point rubric + mandatory license gate.
  */
 export async function rerankCandidatesWithVision(
   noteTitle: string,
@@ -432,14 +525,18 @@ export async function rerankCandidatesWithVision(
   const fetched = await Promise.all(
     inspectList.map(async (cand, idx) => {
       try {
-        // Use exact thumbnailUrl/url returned by API — rewriting Wikimedia px widths causes 404/429 on CDN!
         const thumbUrl = cand.thumbnailUrl || cand.url;
         const res = await http({
           url: thumbUrl,
           method: "GET",
-          headers: { "Api-User-Agent": "VisualNoteIllustrator/1.3 (Obsidian Plugin)" },
+          headers: { "Api-User-Agent": "VisualNoteIllustrator/1.4 (Obsidian Plugin)" },
         });
-        if (res.status >= 200 && res.status < 300 && res.arrayBuffer.byteLength > 0 && res.arrayBuffer.byteLength < 3_000_000) {
+        if (
+          res.status >= 200 &&
+          res.status < 300 &&
+          res.arrayBuffer.byteLength > 0 &&
+          res.arrayBuffer.byteLength < 3_000_000
+        ) {
           const bytes = new Uint8Array(res.arrayBuffer);
           const mimeType = detectMimeFromBytes(bytes);
           if (!mimeType) return null;
@@ -462,24 +559,40 @@ export async function rerankCandidatesWithVision(
     return {
       candidates,
       accepted: false,
-      relevanceNote: "Could not load candidate thumbnails for visual verification.",
+      relevanceNote: "Could not load candidate thumbnails for Stage 2 evaluation.",
     };
   }
+
+  const evaluatorSystem = [
+    "ROLE: Academic Image Evaluator (Stage 2).",
+    "You examine candidate images alongside their metadata and score them rigorously against the original study note paragraph and visual objective.",
+    "",
+    "SCORING RUBRIC (100 points total):",
+    "- conceptual_relevance (0-30): Does it actually communicate the paragraph's argument/mechanism?",
+    "- historical_accuracy (0-25): Are the person, event, era, geography, and historical accuracy requirements met?",
+    "- source_credibility (0-20): Is the source authoritative/archival (Wikipedia/Wikimedia Commons/museum/archive)?",
+    "- visual_clarity (0-15): Is the subject crisp, readable, and unambiguous?",
+    "- resolution_usability (0-10): Suitable aspect ratio & resolution for digital study notes?",
+    "",
+    "MANDATORY LICENSING & QUALITY GATE (cannot be compensated by score):",
+    "- Set license_eligible = false (and reject!) if reuse licensing is clearly restricted/watermarked/copyrighted stock, OR if the image is a generic flag, national emblem/seal (e.g. State Emblem of India), logo, blurry scan, misidentified person, or overly broad map.",
+    "- Set bestIndex = -1 if NO candidate scores >= 65 AND passes license_eligible.",
+    "- Never invent dates, identities, or sources. Base `caption` strictly on what the CHOSEN image actually depicts + its academic link to the note.",
+  ].join("\n");
 
   const parts: Array<Record<string, unknown>> = [
     {
       text: [
-        `You are judging candidate images for a study note titled "${noteTitle}".`,
+        `Note title: "${noteTitle}"`,
         `Concept: ${suggestion.concept}`,
-        `Visual Goal: ${suggestion.visualGoal}`,
-        suggestion.avoid ? `Avoid: ${suggestion.avoid}` : "",
-        `Note section excerpt:\n"""\n${suggestion.contextExcerpt ?? ""}\n"""`,
+        `Category: ${suggestion.imageCategory}`,
+        `Visual Objective: ${suggestion.visualObjective}`,
+        suggestion.historicalAccuracyRequirements.length > 0
+          ? `Historical accuracy requirements: ${suggestion.historicalAccuracyRequirements.join("; ")}`
+          : "",
+        `Original note paragraph / excerpt:\n"""\n${suggestion.contextExcerpt ?? suggestion.relatedText}\n"""`,
         "",
-        "Task: Inspect each candidate image AND read its real title/source description below.",
-        "1. STRICT REJECTION: Set bestIndex: -1 if ALL candidates are generic government emblems/crests (like Lion Capital / State Emblem), flags, seals, blurry scans, overly broad maps (e.g. whole British Empire when only Kashmir 1947 is discussed), or loosely related clutter. The user wants zero manual scrolling—only accept if the top image is genuinely crisp, specific, and helpful!",
-        "2. Pick the real image whose actual visual content + source caption is most directly relevant to this note section.",
-        "3. Write `improvedCaption` strictly grounded in what the CHOSEN image actually depicts (using its real title/description) and why it connects to the note—never invent details not in the real image.",
-        "Return ONLY JSON: {\"bestIndex\": <number from candidates or -1 if none fit>, \"orderedIndices\": [<all candidate indices best to worst>], \"improvedCaption\": \"<concise 1-sentence caption grounded in the actual chosen image>\", \"relevanceNote\": \"<brief 1-sentence explanation of why it fits or why none fit>\"}",
+        'Return ONLY JSON: {"bestIndex": <candidate index or -1>, "orderedIndices": [<indices best to worst>], "license_eligible": <boolean>, "scores": {"conceptual_relevance": <0-30>, "historical_accuracy": <0-25>, "source_credibility": <0-20>, "visual_clarity": <0-15>, "resolution_usability": <0-10>, "total": <0-100>}, "improvedCaption": "<concise 1-sentence study caption grounded in the chosen image>", "relevanceNote": "<1-sentence evaluation summary>"}',
         "",
         "Candidates:",
       ]
@@ -489,8 +602,15 @@ export async function rerankCandidatesWithVision(
   ];
 
   for (const item of valid) {
+    const metaBits = [
+      `${item.cand.source}`,
+      item.cand.width && item.cand.height ? `${item.cand.width}x${item.cand.height}` : "",
+      item.cand.license ? `License: ${item.cand.license}` : "",
+    ]
+      .filter(Boolean)
+      .join(" | ");
     parts.push({
-      text: `\nCandidate [${item.idx}] (${item.cand.source}): "${item.cand.title}"${
+      text: `\nCandidate [${item.idx}] (${metaBits}): "${item.cand.title}"${
         item.cand.description ? ` — ${item.cand.description}` : ""
       }`,
     });
@@ -508,14 +628,46 @@ export async function rerankCandidatesWithVision(
       settings.geminiModel,
       parts,
       http,
-      0.15
+      0.15,
+      evaluatorSystem
     );
     const parsed = extractJsonObject(raw);
-    if (!parsed) return { candidates, accepted: true };
+    if (!parsed) return { candidates, accepted: false };
 
-    const bestIndex = typeof parsed.bestIndex === "number" ? parsed.bestIndex : 0;
+    const bestIndex = typeof parsed.bestIndex === "number" ? parsed.bestIndex : -1;
+    const licenseEligible = parsed.license_eligible !== false;
+    const rawScores = (parsed.scores ?? {}) as Record<string, unknown>;
+
+    const conceptualRelevance = clampScore(rawScores.conceptual_relevance, 30);
+    const historicalAccuracy = clampScore(rawScores.historical_accuracy, 25);
+    const sourceCredibility = clampScore(rawScores.source_credibility, 20);
+    const visualClarity = clampScore(rawScores.visual_clarity, 15);
+    const resolutionUsability = clampScore(rawScores.resolution_usability, 10);
+    const computedTotal =
+      conceptualRelevance +
+      historicalAccuracy +
+      sourceCredibility +
+      visualClarity +
+      resolutionUsability;
+    const total =
+      typeof rawScores.total === "number" && rawScores.total > 0
+        ? Math.min(100, Math.round(rawScores.total))
+        : computedTotal;
+
+    const scoreBreakdown: ScoreBreakdown = {
+      conceptualRelevance,
+      historicalAccuracy,
+      sourceCredibility,
+      visualClarity,
+      resolutionUsability,
+      total,
+      licenseEligible,
+    };
+
     const orderedRaw = Array.isArray(parsed.orderedIndices)
-      ? parsed.orderedIndices.filter((n): n is number => typeof n === "number" && n >= 0 && n < candidates.length)
+      ? parsed.orderedIndices.filter(
+          (n): n is number => typeof n === "number" && n >= 0 && n < candidates.length
+        )
       : [];
 
     const seen = new Set<number>();
@@ -534,9 +686,12 @@ export async function rerankCandidatesWithVision(
       if (!seen.has(i)) reordered.push(candidates[i]);
     }
 
+    const accepted =
+      bestIndex >= 0 && licenseEligible && (total === 0 || total >= MIN_ACCEPT_SCORE);
+
     return {
       candidates: reordered,
-      accepted: bestIndex >= 0,
+      accepted,
       improvedCaption:
         typeof parsed.improvedCaption === "string" && parsed.improvedCaption.trim()
           ? parsed.improvedCaption.trim()
@@ -545,8 +700,14 @@ export async function rerankCandidatesWithVision(
         typeof parsed.relevanceNote === "string" && parsed.relevanceNote.trim()
           ? parsed.relevanceNote.trim()
           : undefined,
+      scoreBreakdown,
     };
   } catch {
     return { candidates, accepted: true };
   }
+}
+
+function clampScore(val: unknown, max: number): number {
+  if (typeof val !== "number" || Number.isNaN(val)) return 0;
+  return Math.max(0, Math.min(max, Math.round(val)));
 }
