@@ -172,6 +172,39 @@ describe("inserter", () => {
     assert.equal(second.content, first.content);
   });
 
+  it("never strands 4-space indented child bullets as code blocks below an inserted quote card", () => {
+    const md = [
+      "2. **Constitutional Asymmetry:**",
+      "    - **Articles 371A to 371I:**",
+      "        ",
+      "        - **Article 371A (Nagaland):** protects customary law.",
+      "        - **Other Article 371 Clauses:** Assam, Manipur, Sikkim.",
+      "    - **Fifth Schedule:** tribal advisory councils.",
+      "",
+      "> [!EXAMPLE] **Real cases**",
+      "> Nagaland and Mizoram.",
+    ].join("\n");
+
+    const res = insertVisualsIntoMarkdown(md, [
+      {
+        concept: "Constitutional Asymmetry",
+        anchorSnippet: "Articles 371A to 371I",
+        imageUrl: "https://example.com/chart.png",
+        widthPx: 420,
+        caption: "Summary chart.",
+        captionPrefix: "Figure:",
+        includeCaptions: true,
+      },
+    ]);
+
+    assert.equal(res.insertedCount, 1);
+    const embedIdx = res.content.indexOf("> ![Constitutional Asymmetry|420](https://example.com/chart.png)");
+    const fifthIdx = res.content.indexOf("- **Fifth Schedule:**");
+    const calloutIdx = res.content.indexOf("> [!EXAMPLE]");
+    assert.ok(embedIdx > fifthIdx, "Embed should be placed after the indented list block so nested bullets stay lists");
+    assert.ok(embedIdx < calloutIdx, "Embed should stay above the following callout");
+  });
+
   it("slugifies filenames and infers extensions cleanly", () => {
     assert.equal(slugifyFilename("Treaty of Westphalia (1648)!"), "treaty-of-westphalia-1648");
     assert.equal(inferExtensionFromUrlOrMime("https://upload.wikimedia.org/a/b/Pic.PNG?width=800"), "png");

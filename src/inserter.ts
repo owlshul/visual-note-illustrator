@@ -153,6 +153,16 @@ function findCodeAndFrontmatterMask(lines: string[]): boolean[] {
   return masked;
 }
 
+function getLeadingSpaceWidth(line: string): number {
+  let width = 0;
+  for (const ch of line) {
+    if (ch === " ") width += 1;
+    else if (ch === "\t") width += 4;
+    else break;
+  }
+  return width;
+}
+
 /**
  * Advances from a matched line to the safe end of its paragraph, list, or table block
  * so an embedded image never breaks list indentation or splits a Markdown table.
@@ -177,6 +187,33 @@ function advanceToSafeBlockEnd(lines: string[], masked: boolean[], startLine: nu
     if (!isList && /^\s*(?:[-*+]|\d+[.)])\s+/.test(nextLine)) break;
     end++;
   }
+
+  // Never insert an unindented `>` quote directly before 4+ space indented sub-bullets/continuations,
+  // because terminating an outer list turns following 4-space lines into Markdown code blocks.
+  while (end + 1 < lines.length) {
+    let probe = end + 1;
+    while (probe < lines.length && !lines[probe].trim()) {
+      probe++;
+    }
+    if (
+      probe < lines.length &&
+      !masked[probe] &&
+      !isHorizontalRule(lines[probe]) &&
+      !isHeadingLine(lines[probe]).isHeading &&
+      getLeadingSpaceWidth(lines[probe]) >= 4
+    ) {
+      end = probe;
+      while (end + 1 < lines.length && !masked[end + 1] && lines[end + 1].trim()) {
+        if (isHorizontalRule(lines[end + 1]) || isHeadingLine(lines[end + 1]).isHeading) {
+          break;
+        }
+        end++;
+      }
+      continue;
+    }
+    break;
+  }
+
   return end;
 }
 
@@ -343,6 +380,14 @@ export function insertVisualsIntoMarkdown(
 
   for (const item of scheduled) {
     const insertAt = Math.min(item.lineIndex + 1, lines.length);
+    // Normalize whitespace-only separator lines right at the boundary so clean empty lines frame the card
+    if (insertAt > 0 && lines[insertAt - 1].trim() === "" && lines[insertAt - 1].length > 0) {
+      lines[insertAt - 1] = "";
+    }
+    if (insertAt < lines.length && lines[insertAt].trim() === "" && lines[insertAt].length > 0) {
+      lines[insertAt] = "";
+    }
+
     const needsLeadingBlank =
       insertAt > 0 && lines[insertAt - 1].trim() !== "";
     const needsTrailingBlank =

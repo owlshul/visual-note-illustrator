@@ -316,38 +316,56 @@ async function runGeminiRequest(
       model
     )}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
-    const payload: Record<string, unknown> = {
-      contents: [{ parts }],
-      generationConfig: {
+    let disableThinking = /^gemini-2\.5-/i.test(model);
+    let retriedWithoutThinking = false;
+
+    while (true) {
+      const generationConfig: Record<string, unknown> = {
         temperature,
         responseMimeType: "application/json",
-      },
-    };
-    if (systemInstruction) {
-      payload.systemInstruction = { parts: [{ text: systemInstruction }] };
-    }
-
-    const res = await http({
-      url,
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-
-    if (res.status >= 200 && res.status < 300) {
-      const data = res.json as {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
       };
-      const text = data.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
-      if (text) return text;
+      if (disableThinking) {
+        generationConfig.thinkingConfig = { thinkingBudget: 0 };
+      }
+
+      const payload: Record<string, unknown> = {
+        contents: [{ parts }],
+        generationConfig,
+      };
+      if (systemInstruction) {
+        payload.systemInstruction = { parts: [{ text: systemInstruction }] };
+      }
+
+      const res = await http({
+        url,
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+
+      if (res.status >= 200 && res.status < 300) {
+        const data = res.json as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        };
+        const text = data.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+        if (text) return text;
+      }
+
+      const errMsg =
+        (res.json as { error?: { message?: string } })?.error?.message || res.text;
+      if (disableThinking && !retriedWithoutThinking && res.status === 400 && /thinking/i.test(errMsg)) {
+        disableThinking = false;
+        retriedWithoutThinking = true;
+        continue;
+      }
+
+      lastError = `Gemini API error (${res.status}): ${errMsg}`;
+      if (res.status !== 503 && res.status !== 429) {
+        throw new Error(lastError);
+      }
+      break;
     }
 
-    const errMsg =
-      (res.json as { error?: { message?: string } })?.error?.message || res.text;
-    lastError = `Gemini API error (${res.status}): ${errMsg}`;
-    if (res.status !== 503 && res.status !== 429) {
-      throw new Error(lastError);
-    }
     if (i < candidates.length - 1) {
       await sleep(600);
     }

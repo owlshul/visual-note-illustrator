@@ -935,6 +935,21 @@ export function rankCandidatesLocally(
   return [...unique].sort((a, b) => scoreCandidate(b) - scoreCandidate(a));
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(fallback), ms);
+    promise
+      .then((val) => {
+        clearTimeout(timer);
+        resolve(val);
+      })
+      .catch(() => {
+        clearTimeout(timer);
+        resolve(fallback);
+      });
+  });
+}
+
 export async function findCandidatesForSuggestion(
   suggestion: VisualConceptSuggestion,
   settings: VisualPluginSettings,
@@ -943,6 +958,7 @@ export async function findCandidatesForSuggestion(
 ): Promise<ImageCandidate[]> {
   const seenUrls = new Set<string>();
   const collected: ImageCandidate[] = [];
+  const PROVIDER_TIMEOUT_MS = 5500;
 
   const pushUnique = (list: ImageCandidate[]) => {
     for (const item of list) {
@@ -954,34 +970,34 @@ export async function findCandidatesForSuggestion(
     }
   };
 
-  // 1. Exact Wikipedia article lead + body images first if suggested
-  if (settings.enableWikipedia && suggestion.wikipediaTitle) {
-    const exactList = await lookupExactWikipediaTitle(suggestion.wikipediaTitle, http);
-    if (exactList.length > 0) pushUnique(exactList);
-  }
-
-  // 2. Prioritize DuckDuckGo/Serper/SearXNG for study diagrams & infographics;
-  // include Wikipedia/Wikimedia especially for portraits, maps, documents, or when web search is sparse.
+  // Launch primary query + exact Wikipedia lookup concurrently so they don't add sequential RTTs
   const isDiagramCategory = suggestion.imageCategory.toUpperCase().includes("DIAGRAM");
-  for (const query of suggestion.searchQueries) {
+  const queries = suggestion.searchQueries.slice(0, 2);
+
+  for (let qi = 0; qi < queries.length; qi++) {
+    const query = queries[qi];
     const tasks: Array<Promise<ImageCandidate[]>> = [];
+
+    if (qi === 0 && settings.enableWikipedia && suggestion.wikipediaTitle) {
+      tasks.push(withTimeout(lookupExactWikipediaTitle(suggestion.wikipediaTitle, http), PROVIDER_TIMEOUT_MS, []));
+    }
     if (settings.enableSerper && keys.serperApiKey.trim()) {
-      tasks.push(searchSerperImages(query, keys.serperApiKey, http));
+      tasks.push(withTimeout(searchSerperImages(query, keys.serperApiKey, http), PROVIDER_TIMEOUT_MS, []));
     }
     if (settings.enableSearxng && settings.searxngUrl.trim()) {
-      tasks.push(searchSearxngImages(query, settings.searxngUrl, http));
+      tasks.push(withTimeout(searchSearxngImages(query, settings.searxngUrl, http), PROVIDER_TIMEOUT_MS, []));
     }
     if (settings.enableDuckDuckGo) {
-      tasks.push(searchDuckDuckGoImages(query, http));
+      tasks.push(withTimeout(searchDuckDuckGoImages(query, http), PROVIDER_TIMEOUT_MS, []));
     }
     if (settings.enableBrave && keys.braveApiKey.trim()) {
-      tasks.push(searchBraveImages(query, keys.braveApiKey, http));
+      tasks.push(withTimeout(searchBraveImages(query, keys.braveApiKey, http), PROVIDER_TIMEOUT_MS, []));
     }
     if (settings.enableWikipedia && (!isDiagramCategory || suggestion.wikipediaTitle)) {
-      tasks.push(searchWikipediaImages(query, http));
+      tasks.push(withTimeout(searchWikipediaImages(query, http), PROVIDER_TIMEOUT_MS, []));
     }
     if (settings.enableWikimedia) {
-      tasks.push(searchWikimediaCommons(query, http));
+      tasks.push(withTimeout(searchWikimediaCommons(query, http), PROVIDER_TIMEOUT_MS, []));
     }
 
     const batches = await Promise.all(tasks);
@@ -989,14 +1005,14 @@ export async function findCandidatesForSuggestion(
       pushUnique(batch);
     }
 
-    if (collected.length >= 6) {
+    if (collected.length >= 4) {
       break;
     }
   }
 
-  // 3. Only fall back to Openverse if encyclopedic sources found fewer than 3 images
-  if (settings.enableOpenverse && collected.length < 3) {
-    const ov = await searchOpenverse(suggestion.searchQueries[0], http);
+  // Only fall back to Openverse if faster sources returned fewer than 2 images
+  if (settings.enableOpenverse && collected.length < 2 && queries[0]) {
+    const ov = await withTimeout(searchOpenverse(queries[0], http), PROVIDER_TIMEOUT_MS, []);
     pushUnique(ov);
   }
 
