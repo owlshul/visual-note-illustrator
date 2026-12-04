@@ -1,0 +1,172 @@
+.vni-modal {
+  max-width: 760px;
+}
+
+.vni-subtitle {
+  color: var(--text-muted);
+  margin-top: -6px;
+  margin-bottom: 14px;
+  font-size: var(--font-ui-small);
+}
+
+.vni-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-height: 62vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.vni-card {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 10px;
+  padding: 12px;
+  background-color: var(--background-secondary);
+}
+
+.vni-card-disabled {
+  opacity: 0.55;
+}
+
+.vni-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.vni-card-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.vni-card-title {
+  font-weight: 600;
+  font-size: 1em;
+}
+
+.vni-anchor-hint {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  margin: 4px 0 10px 24px;
+}
+
+.vni-card-body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.vni-preview-box {
+  width: 210px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vni-thumb {
+  width: 100%;
+  height: 135px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--background-modifier-border);
+  background-color: var(--background-primary);
+}
+
+.vni-no-image {
+  height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 8px;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+  border: 1px dashed var(--background-modifier-border);
+  border-radius: 6px;
+}
+
+.vni-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+}
+
+.vni-badge {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background-color: var(--interactive-accent);
+  color: var(--text-on-accent);
+  font-weight: 600;
+}
+
+.vni-dims {
+  color: var(--text-muted);
+}
+
+.vni-nav-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.vni-counter {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+
+.vni-controls-box {
+  flex: 1;
+  min-width: 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vni-field-label {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.vni-caption-input {
+  width: 100%;
+  resize: vertical;
+  font-size: var(--font-ui-small);
+}
+
+.vni-tools-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.vni-width-select {
+  max-width: 150px;
+}
+
+.vni-query-input {
+  flex: 1;
+  min-width: 130px;
+}
+
+.vni-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+/* Keep embedded note images crisp and never overflowing on iPad/Desktop */
+.markdown-rendered img {
+  border-radius: 6px;
+}

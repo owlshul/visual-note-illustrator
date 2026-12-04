@@ -1,0 +1,296 @@
+import { MarkdownView, Notice, Plugin, requestUrl, type TFile } from "obsidian";
+import { analyzeNoteForVisuals } from "./ai";
+import { findCandidatesForSuggestion } from "./image-search";
+import {
+  inferExtensionFromUrlOrMime,
+  insertVisualsIntoMarkdown,
+  slugifyFilename,
+  type VisualInsertOperation,
+} from "./inserter";
+import { VisualPreviewModal } from "./modal";
+import { VisualNoteIllustratorSettingTab } from "./settings";
+import {
+  DEFAULT_KEYS,
+  DEFAULT_SETTINGS,
+  type DeviceApiKeys,
+  type HttpRequestFn,
+  type PlannedVisualItem,
+  type VisualPluginSettings,
+} from "./types";
+
+const KEYS_STORAGE_KEY = "visual-note-illustrator-keys-v1";
+
+export default class VisualNoteIllustratorPlugin extends Plugin {
+  settings: VisualPluginSettings = { ...DEFAULT_SETTINGS };
+  keys: DeviceApiKeys = { ...DEFAULT_KEYS };
+  private isRunning = false;
+
+  private readonly http: HttpRequestFn = async ({ url, method = "GET", headers, body }) => {
+    const res = await requestUrl({
+      url,
+      method,
+      headers,
+      body,
+      throw: false,
+    });
+    let json: unknown = null;
+    try {
+      json = res.json;
+    } catch {
+      json = null;
+    }
+    return {
+      status: res.status,
+      text: res.text ?? "",
+      json,
+      arrayBuffer: res.arrayBuffer,
+    };
+  };
+
+  async onload(): Promise<void> {
+    await this.loadSettings();
+    this.loadKeys();
+
+    this.addRibbonIcon("image-plus", "Visual Note Illustrator: Illustrate note", () => {
+      void this.illustrateActiveNote(true);
+    });
+
+    this.addCommand({
+      id: "illustrate-note-preview",
+      name: "Illustrate current note (Preview & Pick)",
+      callback: () => {
+        void this.illustrateActiveNote(true);
+      },
+    });
+
+    this.addCommand({
+      id: "illustrate-note-auto",
+      name: "Auto-illustrate current note (One-Click)",
+      callback: () => {
+        void this.illustrateActiveNote(false);
+      },
+    });
+
+    this.addSettingTab(new VisualNoteIllustratorSettingTab(this.app, this));
+  }
+
+  async loadSettings(): Promise<void> {
+    const loaded = (await this.loadData()) as Partial<VisualPluginSettings> | null;
+    this.settings = {
+      ...DEFAULT_SETTINGS,
+      ...(loaded ?? {}),
+    };
+  }
+
+  async saveSettings(): Promise<void> {
+    await this.saveData(this.settings);
+  }
+
+  loadKeys(): void {
+    try {
+      const appAny = this.app as unknown as {
+        loadLocalStorage?: (k: string) => unknown;
+        appId?: string;
+      };
+      let raw: unknown = null;
+      if (typeof appAny.loadLocalStorage === "function") {
+        raw = appAny.loadLocalStorage(KEYS_STORAGE_KEY);
+      } else {
+        const scopedKey = `${appAny.appId ?? this.app.vault.getName()}:${KEYS_STORAGE_KEY}`;
+        const item = window.localStorage.getItem(scopedKey);
+        raw = item ? JSON.parse(item) : null;
+      }
+      if (raw && typeof raw === "object") {
+        this.keys = { ...DEFAULT_KEYS, ...(raw as Partial<DeviceApiKeys>) };
+      }
+    } catch {
+      this.keys = { ...DEFAULT_KEYS };
+    }
+  }
+
+  saveKeys(): void {
+    const appAny = this.app as unknown as {
+      saveLocalStorage?: (k: string, v: unknown) => void;
+      appId?: string;
+    };
+    if (typeof appAny.saveLocalStorage === "function") {
+      appAny.saveLocalStorage(KEYS_STORAGE_KEY, this.keys);
+      return;
+    }
+    const scopedKey = `${appAny.appId ?? this.app.vault.getName()}:${KEYS_STORAGE_KEY}`;
+    window.localStorage.setItem(scopedKey, JSON.stringify(this.keys));
+  }
+
+  private async illustrateActiveNote(showPreviewModal: boolean): Promise<void> {
+    if (this.isRunning) {
+      new Notice("Visual Note Illustrator is already running...");
+      return;
+    }
+
+    const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+    const file = view?.file ?? this.app.workspace.getActiveFile();
+    if (!file) {
+      new Notice("Open a Markdown note first.");
+      return;
+    }
+
+    this.isRunning = true;
+    const loadingNotice = new Notice(
+      `Analyzing "${file.basename}" for visual concepts...`,
+      0
+    );
+
+    try {
+      const content = await this.app.vault.read(file);
+      const suggestions = await analyzeNoteForVisuals(
+        file.basename,
+        content,
+        this.settings,
+        this.keys,
+        this.http
+      );
+
+      loadingNotice.setMessage(
+        `Searching free images for ${suggestions.length} concept(s)...`
+      );
+
+      const plannedItems: PlannedVisualItem[] = await Promise.all(
+        suggestions.map(async (suggestion) => {
+          const candidates = await findCandidatesForSuggestion(
+            suggestion,
+            this.settings,
+            this.keys,
+            this.http
+          );
+          return {
+            suggestion,
+            candidates,
+            selectedIndex: 0,
+            enabled: candidates.length > 0,
+            caption: suggestion.caption,
+            widthPx: this.settings.imageWidthPx,
+          };
+        })
+      );
+
+      loadingNotice.hide();
+
+      if (showPreviewModal) {
+        new VisualPreviewModal(
+          this.app,
+          plannedItems,
+          this.settings,
+          this.keys,
+          this.http,
+          async (selected) => {
+            await this.downloadAndInsert(file, selected);
+          }
+        ).open();
+      } else {
+        const chosen = plannedItems.filter(
+          (it) => it.enabled && it.candidates[it.selectedIndex]
+        );
+        if (chosen.length === 0) {
+          new Notice("No suitable images found for this note.");
+          return;
+        }
+        await this.downloadAndInsert(file, chosen);
+      }
+    } catch (err) {
+      loadingNotice.hide();
+      const msg = err instanceof Error ? err.message : String(err);
+      new Notice(`Visual Note Illustrator: ${msg}`, 8000);
+    } finally {
+      this.isRunning = false;
+    }
+  }
+
+  private async downloadAndInsert(
+    file: TFile,
+    chosen: PlannedVisualItem[]
+  ): Promise<void> {
+    const noteSlug = slugifyFilename(file.basename);
+    const targetFolder = `${this.settings.attachmentsFolder}/${noteSlug}`;
+    await this.ensureFolder(targetFolder);
+
+    const operations: VisualInsertOperation[] = [];
+    for (let i = 0; i < chosen.length; i++) {
+      const item = chosen[i];
+      const cand = item.candidates[item.selectedIndex];
+      if (!cand) continue;
+
+      const downloaded = await this.downloadImage(cand.url, cand.thumbnailUrl);
+      const ext = inferExtensionFromUrlOrMime(cand.url, cand.mime);
+      const conceptSlug = slugifyFilename(item.suggestion.concept);
+      const vaultPath = await this.uniquePath(
+        `${targetFolder}/${String(i + 1).padStart(2, "0")}-${conceptSlug}.${ext}`
+      );
+
+      await this.app.vault.adapter.writeBinary(vaultPath, downloaded);
+
+      operations.push({
+        anchorHeading: item.suggestion.anchorHeading,
+        anchorSnippet: item.suggestion.anchorSnippet,
+        vaultImagePath: vaultPath,
+        widthPx: item.widthPx,
+        caption: item.caption,
+        captionPrefix: this.settings.captionPrefix,
+        includeCaptions: this.settings.includeCaptions,
+      });
+    }
+
+    let insertedCount = 0;
+    await this.app.vault.process(file, (current) => {
+      const res = insertVisualsIntoMarkdown(current, operations);
+      insertedCount = res.insertedCount;
+      return res.content;
+    });
+
+    new Notice(`Inserted ${insertedCount} visual(s) into "${file.basename}".`);
+  }
+
+  private async downloadImage(
+    primaryUrl: string,
+    fallbackUrl: string
+  ): Promise<ArrayBuffer> {
+    const headers = {
+      "Api-User-Agent": "VisualNoteIllustrator/1.0 (Obsidian Plugin)",
+    };
+    const res = await this.http({ url: primaryUrl, method: "GET", headers });
+    if (res.status >= 200 && res.status < 300 && res.arrayBuffer.byteLength > 0) {
+      return res.arrayBuffer;
+    }
+    if (fallbackUrl && fallbackUrl !== primaryUrl) {
+      const fb = await this.http({ url: fallbackUrl, method: "GET", headers });
+      if (fb.status >= 200 && fb.status < 300 && fb.arrayBuffer.byteLength > 0) {
+        return fb.arrayBuffer;
+      }
+    }
+    throw new Error(`Could not download image (HTTP ${res.status})`);
+  }
+
+  private async ensureFolder(folderPath: string): Promise<void> {
+    const parts = folderPath.split("/").filter(Boolean);
+    let current = "";
+    for (const part of parts) {
+      current = current ? `${current}/${part}` : part;
+      if (!(await this.app.vault.adapter.exists(current))) {
+        await this.app.vault.adapter.mkdir(current);
+      }
+    }
+  }
+
+  private async uniquePath(desiredPath: string): Promise<string> {
+    if (!(await this.app.vault.adapter.exists(desiredPath))) {
+      return desiredPath;
+    }
+    const dot = desiredPath.lastIndexOf(".");
+    const base = dot > 0 ? desiredPath.slice(0, dot) : desiredPath;
+    const ext = dot > 0 ? desiredPath.slice(dot) : "";
+    let counter = 2;
+    while (await this.app.vault.adapter.exists(`${base}-${counter}${ext}`)) {
+      counter++;
+    }
+    return `${base}-${counter}${ext}`;
+  }
+}

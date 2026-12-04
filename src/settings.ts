@@ -1,0 +1,215 @@
+import { App, PluginSettingTab, Setting } from "obsidian";
+import type VisualNoteIllustratorPlugin from "./main";
+import type { AiProvider } from "./types";
+
+export class VisualNoteIllustratorSettingTab extends PluginSettingTab {
+  private readonly plugin: VisualNoteIllustratorPlugin;
+
+  constructor(app: App, plugin: VisualNoteIllustratorPlugin) {
+    super(app, plugin);
+    this.plugin = plugin;
+  }
+
+  display(): void {
+    const { containerEl } = this;
+    containerEl.empty();
+
+    containerEl.createEl("h2", { text: "Visual Note Illustrator" });
+
+    containerEl.createEl("h3", { text: "AI Brain" });
+
+    new Setting(containerEl)
+      .setName("AI provider")
+      .setDesc("Analyzes your note to pick key concepts, search queries, and captions.")
+      .addDropdown((drop) =>
+        drop
+          .addOption("gemini", "Google Gemini (Recommended)")
+          .addOption("openrouter", "OpenRouter (Free models available)")
+          .addOption("groq", "Groq")
+          .setValue(this.plugin.settings.aiProvider)
+          .onChange(async (value) => {
+            this.plugin.settings.aiProvider = value as AiProvider;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Gemini API key")
+      .setDesc("Stored only on this device (never synced to GitHub).")
+      .addText((text) => {
+        text.inputEl.type = "password";
+        text.inputEl.autocomplete = "off";
+        text
+          .setPlaceholder("AIza... or AQ...")
+          .setValue(this.plugin.keys.geminiApiKey)
+          .onChange(async (val) => {
+            this.plugin.keys.geminiApiKey = val.trim();
+            this.plugin.saveKeys();
+          });
+      });
+
+    new Setting(containerEl)
+      .setName("Gemini model")
+      .addText((text) =>
+        text
+          .setPlaceholder("gemini-2.5-flash")
+          .setValue(this.plugin.settings.geminiModel)
+          .onChange(async (val) => {
+            this.plugin.settings.geminiModel = val.trim() || "gemini-2.5-flash";
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Groq API key")
+      .setDesc("Stored only on this device (never synced to GitHub).")
+      .addText((text) => {
+        text.inputEl.type = "password";
+        text.inputEl.autocomplete = "off";
+        text
+          .setPlaceholder("gsk_...")
+          .setValue(this.plugin.keys.groqApiKey)
+          .onChange(async (val) => {
+            this.plugin.keys.groqApiKey = val.trim();
+            this.plugin.saveKeys();
+          });
+      });
+
+    new Setting(containerEl)
+      .setName("OpenRouter API key")
+      .setDesc("Stored only on this device (never synced to GitHub).")
+      .addText((text) => {
+        text.inputEl.type = "password";
+        text.inputEl.autocomplete = "off";
+        text
+          .setPlaceholder("sk-or-...")
+          .setValue(this.plugin.keys.openrouterApiKey)
+          .onChange(async (val) => {
+            this.plugin.keys.openrouterApiKey = val.trim();
+            this.plugin.saveKeys();
+          });
+      });
+
+    containerEl.createEl("h3", { text: "Image Search Providers" });
+
+    new Setting(containerEl)
+      .setName("Wikipedia Lead Images (Free, no key)")
+      .setDesc("Best for thinkers, historical figures, treaties, monuments, and events.")
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.settings.enableWikipedia)
+          .onChange(async (val) => {
+            this.plugin.settings.enableWikipedia = val;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Wikimedia Commons (Free, no key)")
+      .setDesc("Diagrams, maps, historical archives, and educational illustrations.")
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.settings.enableWikimedia)
+          .onChange(async (val) => {
+            this.plugin.settings.enableWikimedia = val;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Openverse Creative Commons (Free, no key)")
+      .setDesc("Millions of open-licensed photos and museum images.")
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.settings.enableOpenverse)
+          .onChange(async (val) => {
+            this.plugin.settings.enableOpenverse = val;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Brave Image Search (Optional, 2,000 free/month)")
+      .setDesc("Enable when you add a Brave Search API key below.")
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.settings.enableBrave)
+          .onChange(async (val) => {
+            this.plugin.settings.enableBrave = val;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Brave Search API key (Optional)")
+      .setDesc("Stored only on this device.")
+      .addText((text) => {
+        text.inputEl.type = "password";
+        text.inputEl.autocomplete = "off";
+        text
+          .setPlaceholder("BSA...")
+          .setValue(this.plugin.keys.braveApiKey)
+          .onChange(async (val) => {
+            this.plugin.keys.braveApiKey = val.trim();
+            this.plugin.saveKeys();
+          });
+      });
+
+    containerEl.createEl("h3", { text: "Image Placement & Sizing" });
+
+    new Setting(containerEl)
+      .setName("Max images per note")
+      .setDesc("How many visual concepts AI should pick per run (1–8).")
+      .addSlider((slider) =>
+        slider
+          .setLimits(1, 8, 1)
+          .setValue(this.plugin.settings.maxImagesPerNote)
+          .setDynamicTooltip()
+          .onChange(async (val) => {
+            this.plugin.settings.maxImagesPerNote = val;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Default image width (px)")
+      .setDesc("Keeps images compact and study-friendly (e.g. 420px).")
+      .addDropdown((drop) =>
+        drop
+          .addOption("300", "300px (Compact)")
+          .addOption("360", "360px")
+          .addOption("420", "420px (Balanced)")
+          .addOption("500", "500px")
+          .setValue(String(this.plugin.settings.imageWidthPx))
+          .onChange(async (val) => {
+            this.plugin.settings.imageWidthPx = Number(val) || 420;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Local attachments folder")
+      .setDesc("Downloaded images are saved here so they work offline and sync to iPad.")
+      .addText((text) =>
+        text
+          .setPlaceholder("attachments/visuals")
+          .setValue(this.plugin.settings.attachmentsFolder)
+          .onChange(async (val) => {
+            this.plugin.settings.attachmentsFolder =
+              val.trim().replace(/^\/+|\/+$/g, "") || "attachments/visuals";
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Add italic captions below images")
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.settings.includeCaptions)
+          .onChange(async (val) => {
+            this.plugin.settings.includeCaptions = val;
+            await this.plugin.saveSettings();
+          })
+      );
+  }
+}
