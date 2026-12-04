@@ -46,18 +46,18 @@ describe("inserter", () => {
     assert.equal(res.insertedCount, 2);
     assert.ok(
       res.content.includes(
-        "![[attachments/visuals/social-contract/01-hobbes.jpg|420]]\n*Figure: Frontispiece of Leviathan (1651).*"
+        "> ![[attachments/visuals/social-contract/01-hobbes.jpg|420]]\n> *Figure: Frontispiece of Leviathan (1651).*"
       )
     );
     assert.ok(
       res.content.includes(
-        "- Government exists by consent.\n\n![[attachments/visuals/social-contract/02-locke.jpg|360]]\n*Figure: Portrait of John Locke.*"
+        "- Government exists by consent.\n\n> ![[attachments/visuals/social-contract/02-locke.jpg|360]]\n> *Figure: Portrait of John Locke.*"
       )
     );
   });
 
   it("does not duplicate an image already present in the note", () => {
-    const md = "### Hobbes\n\n![[attachments/visuals/note/01-hobbes.jpg|420]]\n";
+    const md = "### Hobbes\n\n> ![[attachments/visuals/note/01-hobbes.jpg|420]]\n";
     const res = insertVisualsIntoMarkdown(md, [
       {
         anchorHeading: "Hobbes",
@@ -81,7 +81,7 @@ describe("inserter", () => {
       },
     ]);
     assert.equal(res.insertedCount, 1);
-    assert.ok(res.content.includes("Intro paragraph.\n\n![[attachments/visuals/const/01-magna-carta.jpg|420]]"));
+    assert.ok(res.content.includes("Intro paragraph.\n\n> ![[attachments/visuals/const/01-magna-carta.jpg|420]]"));
   });
 
   it("slugifies filenames and infers extensions cleanly", () => {

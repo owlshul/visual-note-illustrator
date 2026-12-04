@@ -42,12 +42,12 @@ export function inferExtensionFromUrlOrMime(url: string, mime?: string): string 
 }
 
 function formatEmbedBlock(op: VisualInsertOperation): string[] {
-  const embed = `![[${op.vaultImagePath}|${Math.max(150, op.widthPx)}]]`;
+  const embed = `> ![[${op.vaultImagePath}|${Math.max(150, op.widthPx)}]]`;
   if (!op.includeCaptions || !op.caption?.trim()) {
     return [embed];
   }
   const prefix = op.captionPrefix?.trim() ? `${op.captionPrefix.trim()} ` : "";
-  return [embed, `*${prefix}${op.caption.trim()}*`];
+  return [embed, `> *${prefix}${op.caption.trim()}*`];
 }
 
 function findCodeAndFrontmatterMask(lines: string[]): boolean[] {
