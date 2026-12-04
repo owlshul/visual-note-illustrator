@@ -21,7 +21,7 @@ export class VisualPreviewModal extends Modal {
   private readonly settings: VisualPluginSettings;
   private readonly keys: DeviceApiKeys;
   private readonly http: HttpRequestFn;
-  private readonly onConfirm: (selected: PlannedVisualItem[]) => Promise<void>;
+  private readonly onConfirm: (selected: PlannedVisualItem[], embedAsGallery: boolean) => Promise<void>;
   private isSubmitting = false;
 
   constructor(
@@ -30,7 +30,7 @@ export class VisualPreviewModal extends Modal {
     settings: VisualPluginSettings,
     keys: DeviceApiKeys,
     http: HttpRequestFn,
-    onConfirm: (selected: PlannedVisualItem[]) => Promise<void>
+    onConfirm: (selected: PlannedVisualItem[], embedAsGallery: boolean) => Promise<void>
   ) {
     super(app);
     this.items = items;
@@ -51,7 +51,7 @@ export class VisualPreviewModal extends Modal {
     contentEl.createEl("p", {
       text:
         withImages.length > 0
-          ? `${withImages.length} visual(s) ready. Uncheck any you don't want and tap Download & Insert Selected.`
+          ? `${withImages.length} visual(s) ready. Pick a starting cover image or keep all alternates in a swipeable gallery.`
           : "No images found for these concepts. Try a custom query below.",
       cls: "vni-subtitle",
     });
@@ -61,14 +61,38 @@ export class VisualPreviewModal extends Modal {
       this.renderCard(listEl, item);
     }
 
+    let embedAsGallery = this.settings.embedAsGallery;
+    const isUrlMode = this.settings.imageEmbedMode === "url";
+
     const footer = contentEl.createDiv({ cls: "vni-footer" });
-    const cancelBtn = footer.createEl("button", { text: "Cancel" });
+    const galleryToggle = footer.createEl("label", { cls: "vni-gallery-toggle" });
+    const galleryCheckbox = galleryToggle.createEl("input", { type: "checkbox" });
+    galleryCheckbox.checked = embedAsGallery;
+    galleryToggle.createEl("span", {
+      text: "Insert all choices as swipeable slideshow",
+    });
+
+    const footerBtns = footer.createDiv({ cls: "vni-footer-btns" });
+    const cancelBtn = footerBtns.createEl("button", { text: "Cancel" });
     cancelBtn.addEventListener("click", () => this.close());
 
-    const insertBtn = footer.createEl("button", {
-      text: "Download & Insert Selected",
+    const getIdleBtnLabel = () => {
+      if (embedAsGallery) {
+        return isUrlMode ? "Insert Slideshows" : "Download & Insert Slideshows";
+      }
+      return isUrlMode ? "Insert Selected" : "Download & Insert Selected";
+    };
+
+    const insertBtn = footerBtns.createEl("button", {
+      text: getIdleBtnLabel(),
       cls: "mod-cta",
     });
+
+    galleryCheckbox.addEventListener("change", () => {
+      embedAsGallery = galleryCheckbox.checked;
+      insertBtn.textContent = getIdleBtnLabel();
+    });
+
     insertBtn.addEventListener("click", async () => {
       if (this.isSubmitting) return;
       const chosen = this.items.filter(
@@ -80,16 +104,18 @@ export class VisualPreviewModal extends Modal {
       }
       this.isSubmitting = true;
       insertBtn.disabled = true;
-      insertBtn.textContent = `Downloading ${chosen.length} image(s)...`;
+      insertBtn.textContent = isUrlMode
+        ? `Inserting ${chosen.length} visual(s)...`
+        : `Downloading ${chosen.length} visual(s)...`;
       try {
-        await this.onConfirm(chosen);
+        await this.onConfirm(chosen, embedAsGallery);
         this.close();
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         new Notice(`Failed to insert images: ${msg}`, 7000);
         this.isSubmitting = false;
         insertBtn.disabled = false;
-        insertBtn.textContent = "Download & Insert Selected";
+        insertBtn.textContent = getIdleBtnLabel();
       }
     });
   }

@@ -1,5 +1,6 @@
 import { MarkdownView, Notice, Plugin, requestUrl, type TFile } from "obsidian";
 import { analyzeNoteForVisuals, rerankCandidatesWithVision } from "./ai";
+import { renderVisualGalleryBlock } from "./gallery";
 import { findCandidatesForSuggestion, rankCandidatesLocally } from "./image-search";
 import {
   inferExtensionFromUrlOrMime,
@@ -14,6 +15,7 @@ import {
   DEFAULT_KEYS,
   DEFAULT_SETTINGS,
   type DeviceApiKeys,
+  type GallerySlide,
   type HttpRequestFn,
   type PlannedVisualItem,
   type VisualPluginSettings,
@@ -70,6 +72,10 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
       callback: () => {
         void this.illustrateActiveNote(false);
       },
+    });
+
+    this.registerMarkdownCodeBlockProcessor("visual-gallery", (source, el, ctx) => {
+      renderVisualGalleryBlock(this.app, source, el, ctx, this.settings.imageWidthPx);
     });
 
     this.addSettingTab(new VisualNoteIllustratorSettingTab(this.app, this));
@@ -218,8 +224,12 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
           this.settings,
           effectiveKeys,
           this.http,
-          async (selected) => {
-            await this.downloadAndInsert(file, selected);
+          async (selected, embedAsGallery) => {
+            if (this.settings.embedAsGallery !== embedAsGallery) {
+              this.settings.embedAsGallery = embedAsGallery;
+              await this.saveSettings();
+            }
+            await this.downloadAndInsert(file, selected, embedAsGallery);
           }
         ).open();
       } else {
@@ -230,7 +240,7 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
           new Notice("No suitable images found for this note.");
           return;
         }
-        await this.downloadAndInsert(file, chosen);
+        await this.downloadAndInsert(file, chosen, this.settings.embedAsGallery);
       }
     } catch (err) {
       loadingNotice.hide();
@@ -243,7 +253,8 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
 
   private async downloadAndInsert(
     file: TFile,
-    chosen: PlannedVisualItem[]
+    chosen: PlannedVisualItem[],
+    embedAsGallery = this.settings.embedAsGallery
   ): Promise<void> {
     const useUrlOnly = this.settings.imageEmbedMode === "url";
     const noteSlug = slugifyFilename(file.basename);
@@ -258,19 +269,82 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
       const cand = item.candidates[item.selectedIndex];
       if (!cand) continue;
 
+      const useGalleryForItem = embedAsGallery && item.candidates.length > 1;
+
       if (useUrlOnly) {
         const directUrl = cand.url || cand.thumbnailUrl;
         if (!directUrl) continue;
+
+        const slides: GallerySlide[] | undefined = useGalleryForItem
+          ? item.candidates
+              .filter((c) => Boolean(c.url || c.thumbnailUrl))
+              .map((c) => ({
+                url: c.url || c.thumbnailUrl,
+                thumbnailUrl: c.thumbnailUrl,
+                sourcePageUrl: c.sourcePageUrl,
+                source: c.source,
+                title: c.title,
+              }))
+          : undefined;
+
         operations.push({
           concept: item.suggestion.concept,
           anchorHeading: item.suggestion.anchorHeading,
           anchorSnippet: item.suggestion.anchorSnippet,
           imageUrl: directUrl,
+          gallerySlides: slides,
+          activeIndex: item.selectedIndex,
           widthPx: item.widthPx,
           caption: item.caption,
           captionPrefix: this.settings.captionPrefix,
           includeCaptions: this.settings.includeCaptions,
           sourcePageUrl: cand.sourcePageUrl,
+          includeSourceLinks: this.settings.includeSourceLinks,
+        });
+      } else if (useGalleryForItem) {
+        const conceptSlug = slugifyFilename(item.suggestion.concept);
+        const slides: GallerySlide[] = [];
+        let mappedActiveIdx = 0;
+
+        for (let ci = 0; ci < item.candidates.length; ci++) {
+          const c = item.candidates[ci];
+          try {
+            const downloaded = await this.downloadImage(c.url, c.thumbnailUrl);
+            const ext = inferExtensionFromUrlOrMime(c.url, c.mime);
+            const vaultPath = await this.uniquePath(
+              `${targetFolder}/${String(i + 1).padStart(2, "0")}-${conceptSlug}-${ci + 1}.${ext}`
+            );
+            await this.app.vault.adapter.writeBinary(vaultPath, downloaded);
+            if (ci === item.selectedIndex) {
+              mappedActiveIdx = slides.length;
+            }
+            slides.push({
+              url: vaultPath,
+              sourcePageUrl: c.sourcePageUrl,
+              source: c.source,
+              title: c.title,
+            });
+          } catch {
+            // Skip unreachable alternate candidates cleanly
+          }
+        }
+
+        if (slides.length === 0) {
+          throw new Error(`Could not download images for "${item.suggestion.concept}".`);
+        }
+
+        operations.push({
+          concept: item.suggestion.concept,
+          anchorHeading: item.suggestion.anchorHeading,
+          anchorSnippet: item.suggestion.anchorSnippet,
+          vaultImagePath: slides[mappedActiveIdx]?.url ?? slides[0].url,
+          gallerySlides: slides.length > 1 ? slides : undefined,
+          activeIndex: mappedActiveIdx,
+          widthPx: item.widthPx,
+          caption: item.caption,
+          captionPrefix: this.settings.captionPrefix,
+          includeCaptions: this.settings.includeCaptions,
+          sourcePageUrl: slides[mappedActiveIdx]?.sourcePageUrl ?? cand.sourcePageUrl,
           includeSourceLinks: this.settings.includeSourceLinks,
         });
       } else {

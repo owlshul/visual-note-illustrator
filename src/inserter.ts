@@ -1,9 +1,13 @@
+import type { GallerySlide, VisualGalleryData } from "./types";
+
 export interface VisualInsertOperation {
   concept?: string;
   anchorHeading?: string;
   anchorSnippet?: string;
   vaultImagePath?: string;
   imageUrl?: string;
+  gallerySlides?: GallerySlide[];
+  activeIndex?: number;
   widthPx: number;
   caption?: string;
   captionPrefix?: string;
@@ -71,7 +75,17 @@ function sanitizeMarkdownAlt(text?: string): string {
   return text.replace(/[|[\]()\r\n]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
 }
 
-function formatEmbedBlock(op: VisualInsertOperation): string[] {
+export function formatSingleImageQuote(op: {
+  concept?: string;
+  imageUrl?: string;
+  vaultImagePath?: string;
+  widthPx: number;
+  caption?: string;
+  captionPrefix?: string;
+  includeCaptions: boolean;
+  sourcePageUrl?: string;
+  includeSourceLinks?: boolean;
+}): string[] {
   const width = Math.max(150, op.widthPx);
   let embed = "";
   if (op.imageUrl?.trim()) {
@@ -93,6 +107,36 @@ function formatEmbedBlock(op: VisualInsertOperation): string[] {
   const prefix = op.captionPrefix?.trim() ? `${op.captionPrefix.trim()} ` : "";
   const suffix = sourceLink ? ` · ${sourceLink}` : "";
   return [embed, `> *${prefix}${op.caption.trim()}${suffix}*`];
+}
+
+function formatEmbedBlock(op: VisualInsertOperation): string[] {
+  const width = Math.max(150, op.widthPx);
+  if (op.gallerySlides && op.gallerySlides.length > 1) {
+    const prefix = op.captionPrefix?.trim() ? `${op.captionPrefix.trim()} ` : "";
+    const fullCaption =
+      op.includeCaptions && op.caption?.trim() ? `${prefix}${op.caption.trim()}` : undefined;
+    const safeIdx = Math.max(
+      0,
+      Math.min(op.activeIndex ?? 0, op.gallerySlides.length - 1)
+    );
+    const data: VisualGalleryData = {
+      concept: op.concept?.trim() || "Visual Study Aid",
+      ...(fullCaption ? { caption: fullCaption } : {}),
+      widthPx: width,
+      activeIndex: safeIdx,
+      includeSourceLinks: Boolean(op.includeSourceLinks),
+      slides: op.gallerySlides.map((s) => ({
+        url: s.url,
+        ...(s.thumbnailUrl && s.thumbnailUrl !== s.url ? { thumbnailUrl: s.thumbnailUrl } : {}),
+        ...(s.sourcePageUrl ? { sourcePageUrl: s.sourcePageUrl } : {}),
+        ...(s.source ? { source: s.source } : {}),
+        ...(s.title ? { title: s.title } : {}),
+      })),
+    };
+    return ["```visual-gallery", JSON.stringify(data, null, 2), "```"];
+  }
+
+  return formatSingleImageQuote(op);
 }
 
 function isHorizontalRule(line: string): boolean {
@@ -358,15 +402,20 @@ export function insertVisualsIntoMarkdown(
   const scheduled: Array<{ lineIndex: number; block: string[] }> = [];
 
   for (const op of operations) {
-    const rawTarget = op.imageUrl?.trim() || op.vaultImagePath?.trim() || "";
-    if (!rawTarget) continue;
-    const sanitizedTarget = op.imageUrl?.trim()
-      ? sanitizeMarkdownImageUrl(op.imageUrl)
-      : rawTarget;
-    if (
-      fullTextLower.includes(rawTarget.toLowerCase()) ||
-      fullTextLower.includes(sanitizedTarget.toLowerCase())
-    ) {
+    const checkTargets: string[] = [];
+    if (op.gallerySlides && op.gallerySlides.length > 0) {
+      for (const s of op.gallerySlides) {
+        if (s.url) checkTargets.push(s.url, sanitizeMarkdownImageUrl(s.url));
+      }
+    }
+    if (op.imageUrl?.trim()) {
+      checkTargets.push(op.imageUrl.trim(), sanitizeMarkdownImageUrl(op.imageUrl));
+    }
+    if (op.vaultImagePath?.trim()) {
+      checkTargets.push(op.vaultImagePath.trim());
+    }
+    if (checkTargets.length === 0) continue;
+    if (checkTargets.some((t) => fullTextLower.includes(t.toLowerCase()))) {
       continue;
     }
     const block = formatEmbedBlock(op);

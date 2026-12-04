@@ -12,6 +12,7 @@ export interface VisualPluginSettings {
   maxImagesPerNote: number;
   imageWidthPx: number;
   imageEmbedMode: ImageEmbedMode;
+  embedAsGallery: boolean;
   attachmentsFolder: string;
   includeCaptions: boolean;
   includeSourceLinks: boolean;
@@ -37,6 +38,7 @@ export const DEFAULT_SETTINGS: VisualPluginSettings = {
   maxImagesPerNote: 4,
   imageWidthPx: 420,
   imageEmbedMode: "url",
+  embedAsGallery: true,
   attachmentsFolder: "attachments/visuals",
   includeCaptions: true,
   includeSourceLinks: true,
@@ -136,6 +138,23 @@ export interface ScoreBreakdown {
   resolutionUsability: number; // /10
   total: number; // /100
   licenseEligible: boolean;
+}
+
+export interface GallerySlide {
+  url: string;
+  thumbnailUrl?: string;
+  sourcePageUrl?: string;
+  source?: string;
+  title?: string;
+}
+
+export interface VisualGalleryData {
+  concept: string;
+  caption?: string;
+  widthPx: number;
+  activeIndex: number;
+  includeSourceLinks?: boolean;
+  slides: GallerySlide[];
 }
 
 export interface PlannedVisualItem {

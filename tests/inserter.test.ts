@@ -205,6 +205,35 @@ describe("inserter", () => {
     assert.ok(embedIdx < calloutIdx, "Embed should stay above the following callout");
   });
 
+  it("serializes multi-candidate concepts into a visual-gallery slideshow block without duplication", () => {
+    const md = "### Separation of Powers\nPowers are divided across legislature, executive, and judiciary.\n";
+    const op = {
+      concept: "Separation of Powers",
+      anchorHeading: "Separation of Powers",
+      imageUrl: "https://example.com/1.png",
+      activeIndex: 1,
+      widthPx: 420,
+      caption: "Checks and balances diagram.",
+      captionPrefix: "Figure:",
+      includeCaptions: true,
+      includeSourceLinks: true,
+      gallerySlides: [
+        { url: "https://example.com/1.png", sourcePageUrl: "https://example.com/a", source: "DuckDuckGo" },
+        { url: "https://example.com/2.png", sourcePageUrl: "https://example.com/b", source: "Wikipedia" },
+      ],
+    };
+
+    const res = insertVisualsIntoMarkdown(md, [op]);
+    assert.equal(res.insertedCount, 1);
+    assert.ok(res.content.includes("```visual-gallery"));
+    assert.ok(res.content.includes('"activeIndex": 1'));
+    assert.ok(res.content.includes("https://example.com/2.png"));
+
+    const second = insertVisualsIntoMarkdown(res.content, [op]);
+    assert.equal(second.insertedCount, 0);
+    assert.equal(second.content, res.content);
+  });
+
   it("slugifies filenames and infers extensions cleanly", () => {
     assert.equal(slugifyFilename("Treaty of Westphalia (1648)!"), "treaty-of-westphalia-1648");
     assert.equal(inferExtensionFromUrlOrMime("https://upload.wikimedia.org/a/b/Pic.PNG?width=800"), "png");

@@ -241,11 +241,187 @@
 
 .vni-footer {
   display: flex;
-  justify-content: flex-end;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
   gap: 10px;
   margin-top: 16px;
   padding-top: 12px;
   border-top: 1px solid var(--background-modifier-border);
+}
+
+.vni-gallery-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.vni-footer-btns {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+/* Interactive Visual Gallery Slideshow Card (Reading View & Live Preview) */
+.vni-gallery-card {
+  background-color: var(--blockquote-background-color, var(--background-secondary));
+  border: 1px solid var(--background-modifier-border);
+  border-left: 3px solid var(--blockquote-border-color, var(--interactive-accent));
+  border-radius: 10px;
+  padding: 14px 16px 12px 16px;
+  margin: 0.9em auto;
+  text-align: center;
+  outline: none;
+}
+
+.vni-gallery-card:focus-visible {
+  box-shadow: 0 0 0 2px var(--interactive-accent);
+}
+
+.vni-gallery-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 120px;
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.vni-gallery-img-wrap {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+
+.vni-gallery-img {
+  display: block;
+  margin: 0 auto;
+  border-radius: 8px;
+  max-width: 100%;
+  height: auto;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14);
+}
+
+.vni-gallery-broken {
+  padding: 24px 14px;
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+  border: 1px dashed var(--background-modifier-border);
+  border-radius: 8px;
+}
+
+.vni-gallery-arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-primary);
+  color: var(--text-normal);
+  opacity: 0.78;
+  font-size: 18px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.vni-gallery-arrow:hover {
+  opacity: 1;
+}
+
+.vni-gallery-arrow-prev {
+  left: 6px;
+}
+
+.vni-gallery-arrow-next {
+  right: 6px;
+}
+
+.vni-gallery-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.vni-gallery-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vni-gallery-btn {
+  min-width: 26px;
+  height: 24px;
+  padding: 0 7px;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.vni-gallery-counter {
+  font-size: 11px;
+  color: var(--text-muted);
+  min-width: 34px;
+  text-align: center;
+}
+
+.vni-gallery-dots {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.vni-gallery-dot {
+  width: 7px;
+  height: 7px;
+  min-width: 7px;
+  min-height: 7px;
+  padding: 0;
+  border-radius: 999px;
+  border: none;
+  background-color: var(--background-modifier-border);
+  cursor: pointer;
+}
+
+.vni-gallery-dot.is-active {
+  background-color: var(--blockquote-border-color, var(--interactive-accent));
+  transform: scale(1.2);
+}
+
+.vni-gallery-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.vni-gallery-action-btn {
+  font-size: 11px;
+  padding: 2px 8px;
+  height: 24px;
+  cursor: pointer;
+}
+
+.vni-gallery-caption {
+  margin-top: 8px;
+  text-align: center;
+  font-size: 0.88em;
+  line-height: 1.45;
+  color: var(--text-normal);
 }
 
 /* Keep embedded note images centered inside a subtle figure box (Reading & Live Preview) */

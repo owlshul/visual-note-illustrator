@@ -321,6 +321,20 @@ export class VisualNoteIllustratorSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
+      .setName("Insert all candidates as swipeable slideshow")
+      .setDesc(
+        "Embeds all found image choices into a compact gallery card with Next/Prev buttons & iPad swipe so you can browse alternates anytime."
+      )
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.settings.embedAsGallery)
+          .onChange(async (val) => {
+            this.plugin.settings.embedAsGallery = val;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
       .setName("Image storage mode")
       .setDesc(
         "URL-only embeds images directly with zero vault storage (needs internet). Switch to Download if you want local offline copies."
