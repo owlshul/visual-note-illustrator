@@ -1,4 +1,5 @@
 export interface VisualInsertOperation {
+  concept?: string;
   anchorHeading?: string;
   anchorSnippet?: string;
   vaultImagePath: string;
@@ -6,14 +7,27 @@ export interface VisualInsertOperation {
   caption?: string;
   captionPrefix?: string;
   includeCaptions: boolean;
+  sourcePageUrl?: string;
+  includeSourceLinks?: boolean;
 }
 
 function normalizeForMatch(text: string): string {
   return text
     .toLowerCase()
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/[’‘]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/[–—]/g, "-")
     .replace(/[=*_`~#>\[\]]/g, "")
+    .replace(/[^\w\s'-]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+function tokenize(text: string): string[] {
+  return normalizeForMatch(text)
+    .split(/\s+/)
+    .filter((w) => w.length >= 3);
 }
 
 export function slugifyFilename(name: string): string {
@@ -43,25 +57,56 @@ export function inferExtensionFromUrlOrMime(url: string, mime?: string): string 
 
 function formatEmbedBlock(op: VisualInsertOperation): string[] {
   const embed = `> ![[${op.vaultImagePath}|${Math.max(150, op.widthPx)}]]`;
+  const hasSource = Boolean(op.includeSourceLinks && op.sourcePageUrl?.trim());
+  const sourceLink = hasSource ? `[Source ↗](${op.sourcePageUrl!.trim()})` : "";
+
   if (!op.includeCaptions || !op.caption?.trim()) {
-    return [embed];
+    return hasSource ? [embed, `> *${sourceLink}*`] : [embed];
   }
   const prefix = op.captionPrefix?.trim() ? `${op.captionPrefix.trim()} ` : "";
-  return [embed, `> *${prefix}${op.caption.trim()}*`];
+  const suffix = sourceLink ? ` · ${sourceLink}` : "";
+  return [embed, `> *${prefix}${op.caption.trim()}${suffix}*`];
+}
+
+function isHorizontalRule(line: string): boolean {
+  return /^\s*(?:---+|\*\*\*+|___+)\s*$/.test(line);
+}
+
+function isHeadingLine(line: string): { isHeading: boolean; text: string } {
+  const hashMatch = line.match(/^#{1,6}\s+(.+)$/);
+  if (hashMatch) {
+    return { isHeading: true, text: hashMatch[1] };
+  }
+  // Also recognize standalone bold or numbered bold subheadings common in study notes
+  const boldMatch = line.match(/^\s*(?:\d+[.)]\s*)?(?:==)?\*\*([^*\n]{3,90})\*\*(?:==)?\s*:?\s*$/);
+  if (boldMatch) {
+    return { isHeading: true, text: boldMatch[1] };
+  }
+  return { isHeading: false, text: "" };
 }
 
 function findCodeAndFrontmatterMask(lines: string[]): boolean[] {
   const masked = new Array<boolean>(lines.length).fill(false);
   let i = 0;
 
-  // Mask YAML frontmatter
+  // Mask YAML frontmatter ONLY if line 0 is `---` and contents before closing `---` look like `key: value`
   if (lines[0]?.trim() === "---") {
-    masked[0] = true;
-    for (i = 1; i < lines.length; i++) {
-      masked[i] = true;
-      if (lines[i].trim() === "---") {
-        i++;
+    let closeIdx = -1;
+    let looksLikeYaml = true;
+    for (let k = 1; k < Math.min(lines.length, 40); k++) {
+      const t = lines[k].trim();
+      if (t === "---") {
+        closeIdx = k;
         break;
+      }
+      if (t && !/^[a-zA-Z0-9_-]+\s*:/.test(t) && !t.startsWith("-") && !t.startsWith("#")) {
+        looksLikeYaml = false;
+        break;
+      }
+    }
+    if (closeIdx > 0 && looksLikeYaml) {
+      for (i = 0; i <= closeIdx; i++) {
+        masked[i] = true;
       }
     }
   }
@@ -81,75 +126,162 @@ function findCodeAndFrontmatterMask(lines: string[]): boolean[] {
   return masked;
 }
 
+/**
+ * Advances from a matched line to the safe end of its paragraph, list, or table block
+ * so an embedded image never breaks list indentation or splits a Markdown table.
+ */
+function advanceToSafeBlockEnd(lines: string[], masked: boolean[], startLine: number): number {
+  let end = startLine;
+  const isList = /^\s*(?:[-*+]|\d+[.)])\s+/.test(lines[startLine]);
+  const isTable = /^\s*\|/.test(lines[startLine]);
+
+  while (end + 1 < lines.length && !masked[end + 1]) {
+    const nextLine = lines[end + 1];
+    const nextTrim = nextLine.trim();
+    if (!nextTrim) break;
+    if (isHorizontalRule(nextLine)) break;
+    if (isHeadingLine(nextLine).isHeading) break;
+    if (isTable) {
+      if (!nextTrim.startsWith("|")) break;
+      end++;
+      continue;
+    }
+    if (nextTrim.startsWith("|")) break;
+    if (!isList && /^\s*(?:[-*+]|\d+[.)])\s+/.test(nextLine)) break;
+    end++;
+  }
+  return end;
+}
+
+function findBestParagraphByTokens(
+  lines: string[],
+  masked: boolean[],
+  queryText: string,
+  minOverlapRatio: number,
+  minMatchedWords: number
+): number {
+  const queryWords = Array.from(new Set(tokenize(queryText)));
+  if (queryWords.length === 0) return -1;
+
+  let bestIdx = -1;
+  let bestScore = 0;
+
+  for (let i = 0; i < lines.length; i++) {
+    if (masked[i]) continue;
+    const t = lines[i].trim();
+    if (!t || isHorizontalRule(t) || t.startsWith(">")) continue;
+
+    // Score a 2-line window too in case a sentence wrapped across lines
+    const windowText =
+      i + 1 < lines.length && !masked[i + 1] && lines[i + 1].trim()
+        ? `${lines[i]} ${lines[i + 1]}`
+        : lines[i];
+    const normWindow = normalizeForMatch(windowText);
+    let hits = 0;
+    for (const w of queryWords) {
+      if (normWindow.includes(w)) hits++;
+    }
+    const ratio = hits / queryWords.length;
+    if (hits >= minMatchedWords && ratio >= minOverlapRatio && hits > bestScore) {
+      bestScore = hits;
+      bestIdx = i;
+    }
+  }
+
+  return bestIdx >= 0 ? advanceToSafeBlockEnd(lines, masked, bestIdx) : -1;
+}
+
 function findInsertionLineIndex(
   lines: string[],
   masked: boolean[],
   op: VisualInsertOperation
 ): number {
-  // 1. Prefer exact snippet match if provided
+  // 1. Exact or near-exact snippet match
   if (op.anchorSnippet) {
     const needle = normalizeForMatch(op.anchorSnippet);
     if (needle.length >= 6) {
+      // 1a. Substring match on single lines first so headings don't swallow following lines
       for (let i = 0; i < lines.length; i++) {
         if (masked[i]) continue;
         const lineNorm = normalizeForMatch(lines[i]);
-        if (lineNorm.includes(needle) || needle.includes(lineNorm) && lineNorm.length >= 16) {
-          // Advance to end of contiguous list/paragraph block so we don't break list indentation
-          let end = i;
-          const isList = /^\s*(?:[-*+]|\d+[.)])\s+/.test(lines[i]);
-          while (end + 1 < lines.length && !masked[end + 1]) {
-            const nextTrim = lines[end + 1].trim();
-            if (!nextTrim) break;
-            if (/^#{1,6}\s+/.test(nextTrim)) break;
-            if (!isList && /^\s*(?:[-*+]|\d+[.)])\s+/.test(lines[end + 1])) break;
-            end++;
-          }
-          return end;
+        if (!lineNorm || isHorizontalRule(lines[i])) continue;
+        if (
+          lineNorm.includes(needle) ||
+          (needle.includes(lineNorm) && lineNorm.length >= 18)
+        ) {
+          return advanceToSafeBlockEnd(lines, masked, i);
         }
+      }
+
+      // 1b. Adjacent 2-line wrapped paragraph match (skip heading/HR transitions)
+      for (let i = 0; i < lines.length - 1; i++) {
+        if (masked[i] || masked[i + 1]) continue;
+        if (
+          isHorizontalRule(lines[i]) ||
+          isHorizontalRule(lines[i + 1]) ||
+          isHeadingLine(lines[i]) ||
+          isHeadingLine(lines[i + 1])
+        ) {
+          continue;
+        }
+        const twoLineNorm = normalizeForMatch(`${lines[i]} ${lines[i + 1]}`);
+        if (twoLineNorm.includes(needle)) {
+          return advanceToSafeBlockEnd(lines, masked, i + 1);
+        }
+      }
+
+      // 1b. Fuzzy token-overlap match if AI slightly trimmed/rephrased related_text
+      const fuzzyLine = findBestParagraphByTokens(lines, masked, op.anchorSnippet, 0.5, 3);
+      if (fuzzyLine >= 0) {
+        return fuzzyLine;
       }
     }
   }
 
-  // 2. Match heading text
+  // 2. Match Markdown `#` heading OR bold/numbered subheading
   if (op.anchorHeading) {
     const targetHeading = normalizeForMatch(op.anchorHeading);
     if (targetHeading) {
       for (let i = 0; i < lines.length; i++) {
         if (masked[i]) continue;
-        const match = lines[i].match(/^#{1,6}\s+(.+)$/);
-        if (!match) continue;
-        const headingNorm = normalizeForMatch(match[1]);
+        const h = isHeadingLine(lines[i]);
+        if (!h.isHeading) continue;
+        const headingNorm = normalizeForMatch(h.text);
         if (
           headingNorm === targetHeading ||
           headingNorm.includes(targetHeading) ||
           targetHeading.includes(headingNorm)
         ) {
-          // Place cleanly after the first short paragraph right below this heading (or right below heading)
+          // Skip blank lines and `---` dividers right under the heading to land after its opening paragraph
           let cursor = i + 1;
-          while (cursor < lines.length && !lines[cursor].trim()) {
+          while (
+            cursor < lines.length &&
+            (!lines[cursor].trim() || isHorizontalRule(lines[cursor]))
+          ) {
             cursor++;
           }
-          if (cursor >= lines.length || /^#{1,6}\s+/.test(lines[cursor])) {
+          if (cursor >= lines.length || isHeadingLine(lines[cursor]).isHeading) {
             return i;
           }
-          let end = cursor;
-          while (end + 1 < lines.length && !masked[end + 1]) {
-            const nextTrim = lines[end + 1].trim();
-            if (!nextTrim || /^#{1,6}\s+/.test(nextTrim)) break;
-            end++;
-          }
-          return end;
+          return advanceToSafeBlockEnd(lines, masked, cursor);
         }
       }
     }
   }
 
-  // Fallback: end of note
+  // 3. Fallback: match concept keywords against the note before resorting to end-of-file
+  if (op.concept) {
+    const conceptLine = findBestParagraphByTokens(lines, masked, op.concept, 0.5, 2);
+    if (conceptLine >= 0) {
+      return conceptLine;
+    }
+  }
+
   return lines.length - 1;
 }
 
 /**
- * Inserts image embeds cleanly below matched sections without splitting paragraphs or code blocks.
+ * Inserts image embeds cleanly below matched sections without splitting paragraphs, lists, tables, or code blocks.
  */
 export function insertVisualsIntoMarkdown(
   markdown: string,
@@ -159,7 +291,6 @@ export function insertVisualsIntoMarkdown(
   const masked = findCodeAndFrontmatterMask(lines);
   const fullTextLower = markdown.toLowerCase();
 
-  // Collect insertions sorted bottom-to-top so earlier line indices don't shift
   const scheduled: Array<{ lineIndex: number; block: string[] }> = [];
 
   for (const op of operations) {
@@ -170,7 +301,7 @@ export function insertVisualsIntoMarkdown(
     scheduled.push({ lineIndex, block: formatEmbedBlock(op) });
   }
 
-  // Sort descending by lineIndex, preserving original order on ties
+  // Sort descending by lineIndex so earlier line indices never shift
   scheduled.sort((a, b) => b.lineIndex - a.lineIndex);
 
   for (const item of scheduled) {

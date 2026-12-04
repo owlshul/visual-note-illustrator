@@ -164,6 +164,14 @@ export class VisualPreviewModal extends Modal {
         text: cand.license ? `${cand.source} · ${cand.license}` : cand.source,
         cls: "vni-badge",
       });
+      if (cand.sourcePageUrl) {
+        metaRow.createEl("a", {
+          text: "Open site ↗",
+          href: cand.sourcePageUrl,
+          cls: "vni-source-link",
+          attr: { target: "_blank", rel: "noopener noreferrer" },
+        });
+      }
       if (cand.width && cand.height) {
         metaRow.createEl("span", {
           text: `${cand.width}×${cand.height}`,

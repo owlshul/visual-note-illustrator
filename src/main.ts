@@ -265,6 +265,7 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
       await this.app.vault.adapter.writeBinary(vaultPath, downloaded);
 
       operations.push({
+        concept: item.suggestion.concept,
         anchorHeading: item.suggestion.anchorHeading,
         anchorSnippet: item.suggestion.anchorSnippet,
         vaultImagePath: vaultPath,
@@ -272,6 +273,8 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
         caption: item.caption,
         captionPrefix: this.settings.captionPrefix,
         includeCaptions: this.settings.includeCaptions,
+        sourcePageUrl: cand.sourcePageUrl,
+        includeSourceLinks: this.settings.includeSourceLinks,
       });
     }
 

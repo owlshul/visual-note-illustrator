@@ -84,6 +84,67 @@ describe("inserter", () => {
     assert.ok(res.content.includes("Intro paragraph.\n\n> ![[attachments/visuals/const/01-magna-carta.jpg|420]]"));
   });
 
+  it("matches headings followed by --- dividers, bold subheadings, fuzzy snippets, and includes source links", () => {
+    const md = [
+      "---",
+      "",
+      "### **Medieval Developments**",
+      "",
+      "---",
+      "",
+      "The **Magna Carta (1215)** limited royal authority and established that kings are bound by law.",
+      "",
+      "**Asymmetrical Federalism**",
+      "India uses special provisions like Article 371 to accommodate regional diversity.",
+      "",
+      "| Provision | Region |",
+      "| --- | --- |",
+      "| 371A | Nagaland |",
+      "",
+      "### Conclusion",
+      "End of note.",
+    ].join("\n");
+
+    const res = insertVisualsIntoMarkdown(md, [
+      {
+        concept: "Magna Carta",
+        anchorHeading: "Medieval Developments",
+        anchorSnippet: "The Magna Carta (1215) limited royal power—establishing rule of law",
+        vaultImagePath: "attachments/visuals/test/01-magna.jpg",
+        widthPx: 420,
+        caption: "1215 Magna Carta.",
+        captionPrefix: "Figure:",
+        includeCaptions: true,
+        sourcePageUrl: "https://en.wikipedia.org/wiki/Magna_Carta",
+        includeSourceLinks: true,
+      },
+      {
+        concept: "Asymmetrical Federalism",
+        anchorHeading: "Asymmetrical Federalism",
+        anchorSnippet: "special provisions like Article 371 to accommodate regional diversity",
+        vaultImagePath: "attachments/visuals/test/02-fed.jpg",
+        widthPx: 420,
+        caption: "Indian asymmetric federalism.",
+        captionPrefix: "Figure:",
+        includeCaptions: true,
+        sourcePageUrl: "https://pwonlyias.com/article-371",
+        includeSourceLinks: true,
+      },
+    ]);
+
+    assert.equal(res.insertedCount, 2);
+    // Magna Carta placed right after its paragraph, NOT above --- and NOT at end of note
+    const magnaPos = res.content.indexOf("01-magna.jpg");
+    const conclusionPos = res.content.indexOf("### Conclusion");
+    const fedHeadingPos = res.content.indexOf("**Asymmetrical Federalism**");
+    assert.ok(magnaPos > res.content.indexOf("kings are bound by law."), "Magna Carta should follow its paragraph");
+    assert.ok(magnaPos < fedHeadingPos, "Magna Carta should appear before Asymmetrical Federalism");
+
+    const fedPos = res.content.indexOf("02-fed.jpg");
+    assert.ok(fedPos > fedHeadingPos && fedPos < conclusionPos, "Federalism visual should stay inside its section");
+    assert.ok(res.content.includes("[Source ↗](https://pwonlyias.com/article-371)"));
+  });
+
   it("slugifies filenames and infers extensions cleanly", () => {
     assert.equal(slugifyFilename("Treaty of Westphalia (1648)!"), "treaty-of-westphalia-1648");
     assert.equal(inferExtensionFromUrlOrMime("https://upload.wikimedia.org/a/b/Pic.PNG?width=800"), "png");

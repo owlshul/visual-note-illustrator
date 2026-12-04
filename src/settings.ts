@@ -344,5 +344,17 @@ export class VisualNoteIllustratorSettingTab extends PluginSettingTab {
             await this.plugin.saveSettings();
           })
       );
+
+    new Setting(containerEl)
+      .setName("Include clickable source website link")
+      .setDesc("Adds a [Source ↗] link under each embedded image so you can open the webpage to read more.")
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.settings.includeSourceLinks)
+          .onChange(async (val) => {
+            this.plugin.settings.includeSourceLinks = val;
+            await this.plugin.saveSettings();
+          })
+      );
   }
 }

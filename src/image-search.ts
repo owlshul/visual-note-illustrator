@@ -174,6 +174,9 @@ export async function lookupExactWikipediaTitle(
             thumbnailUrl: thumb?.source ?? downloadUrl,
             title: p.title ?? title,
             source: "Wikipedia",
+            sourcePageUrl: `https://en.wikipedia.org/wiki/${encodeURIComponent(
+              (p.title ?? title).replace(/ /g, "_")
+            )}`,
             width: w,
             height: h,
             description: desc || undefined,
@@ -216,6 +219,7 @@ export async function lookupExactWikipediaTitle(
                   imageinfo?: Array<{
                     url: string;
                     thumburl?: string;
+                    descriptionurl?: string;
                     width: number;
                     height: number;
                     thumbwidth?: number;
@@ -260,6 +264,11 @@ export async function lookupExactWikipediaTitle(
               thumbnailUrl: info.thumburl ?? downloadUrl,
               title: cleanTitle,
               source: "Wikipedia",
+              sourcePageUrl:
+                info.descriptionurl ||
+                `https://en.wikipedia.org/wiki/${encodeURIComponent(
+                  title.replace(/ /g, "_")
+                )}`,
               width: w,
               height: h,
               mime: info.mime,
@@ -347,6 +356,9 @@ export async function searchWikipediaImages(
         thumbnailUrl: thumb?.source ?? downloadUrl,
         title: p.title ?? query,
         source: "Wikipedia",
+        sourcePageUrl: `https://en.wikipedia.org/wiki/${encodeURIComponent(
+          (p.title ?? query).replace(/ /g, "_")
+        )}`,
         width: w,
         height: h,
         description: p.extract?.trim(),
@@ -392,6 +404,7 @@ export async function searchWikimediaCommons(
               imageinfo?: Array<{
                 url: string;
                 thumburl?: string;
+                descriptionurl?: string;
                 width: number;
                 height: number;
                 thumbwidth?: number;
@@ -443,6 +456,11 @@ export async function searchWikimediaCommons(
         thumbnailUrl: info.thumburl ?? downloadUrl,
         title: cleanTitle,
         source: "Wikimedia",
+        sourcePageUrl:
+          info.descriptionurl ||
+          `https://commons.wikimedia.org/wiki/${encodeURIComponent(
+            (p.title ?? "").replace(/ /g, "_")
+          )}`,
         width: w,
         height: h,
         mime: info.mime,
@@ -481,6 +499,7 @@ export async function searchOpenverse(
         results?: Array<{
           url: string;
           thumbnail?: string;
+          foreign_landing_url?: string;
           title?: string;
           width?: number;
           height?: number;
@@ -507,6 +526,7 @@ export async function searchOpenverse(
         thumbnailUrl: item.thumbnail || item.url,
         title,
         source: "Openverse",
+        sourcePageUrl: item.foreign_landing_url || undefined,
         width: w,
         height: h,
         license: license || undefined,
@@ -548,6 +568,7 @@ export async function searchBraveImages(
       res.json as {
         results?: Array<{
           title?: string;
+          url?: string;
           properties?: { url?: string; width?: number; height?: number };
           thumbnail?: { src?: string };
         }>;
@@ -566,6 +587,7 @@ export async function searchBraveImages(
         thumbnailUrl: item.thumbnail?.src || imgUrl,
         title,
         source: "Brave",
+        sourcePageUrl: item.url || undefined,
         width: item.properties?.width ?? 0,
         height: item.properties?.height ?? 0,
       });
@@ -664,6 +686,7 @@ export async function searchDuckDuckGoImages(
         thumbnailUrl: item.thumbnail || imgUrl,
         title,
         source: "DuckDuckGo",
+        sourcePageUrl: item.url || undefined,
         width: w,
         height: h,
         description: domain ? `Source: ${domain}` : undefined,
@@ -703,6 +726,7 @@ export async function searchSerperImages(
           thumbnailUrl?: string;
           source?: string;
           domain?: string;
+          link?: string;
         }>;
       }
     ).images;
@@ -723,6 +747,7 @@ export async function searchSerperImages(
         thumbnailUrl: item.thumbnailUrl || imgUrl,
         title,
         source: "Serper",
+        sourcePageUrl: item.link || undefined,
         width: w,
         height: h,
         description: item.source || item.domain,
@@ -782,6 +807,7 @@ export async function searchSearxngImages(
         thumbnailUrl: item.thumbnail_src || imgUrl,
         title,
         source: "SearXNG",
+        sourcePageUrl: item.url || undefined,
         width: 0,
         height: 0,
         description: item.url,

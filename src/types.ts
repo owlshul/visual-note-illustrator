@@ -12,6 +12,7 @@ export interface VisualPluginSettings {
   imageWidthPx: number;
   attachmentsFolder: string;
   includeCaptions: boolean;
+  includeSourceLinks: boolean;
   captionPrefix: string;
   enableWikipedia: boolean;
   enableWikimedia: boolean;
@@ -35,6 +36,7 @@ export const DEFAULT_SETTINGS: VisualPluginSettings = {
   imageWidthPx: 420,
   attachmentsFolder: "attachments/visuals",
   includeCaptions: true,
+  includeSourceLinks: true,
   captionPrefix: "Figure:",
   enableWikipedia: true,
   enableWikimedia: true,
@@ -114,6 +116,7 @@ export interface ImageCandidate {
   thumbnailUrl: string;
   title: string;
   source: ImageSourceName;
+  sourcePageUrl?: string;
   width: number;
   height: number;
   mime?: string;
