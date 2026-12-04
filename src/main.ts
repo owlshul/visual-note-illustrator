@@ -245,9 +245,12 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
     file: TFile,
     chosen: PlannedVisualItem[]
   ): Promise<void> {
+    const useUrlOnly = this.settings.imageEmbedMode === "url";
     const noteSlug = slugifyFilename(file.basename);
     const targetFolder = `${this.settings.attachmentsFolder}/${noteSlug}`;
-    await this.ensureFolder(targetFolder);
+    if (!useUrlOnly) {
+      await this.ensureFolder(targetFolder);
+    }
 
     const operations: VisualInsertOperation[] = [];
     for (let i = 0; i < chosen.length; i++) {
@@ -255,27 +258,44 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
       const cand = item.candidates[item.selectedIndex];
       if (!cand) continue;
 
-      const downloaded = await this.downloadImage(cand.url, cand.thumbnailUrl);
-      const ext = inferExtensionFromUrlOrMime(cand.url, cand.mime);
-      const conceptSlug = slugifyFilename(item.suggestion.concept);
-      const vaultPath = await this.uniquePath(
-        `${targetFolder}/${String(i + 1).padStart(2, "0")}-${conceptSlug}.${ext}`
-      );
+      if (useUrlOnly) {
+        const directUrl = cand.url || cand.thumbnailUrl;
+        if (!directUrl) continue;
+        operations.push({
+          concept: item.suggestion.concept,
+          anchorHeading: item.suggestion.anchorHeading,
+          anchorSnippet: item.suggestion.anchorSnippet,
+          imageUrl: directUrl,
+          widthPx: item.widthPx,
+          caption: item.caption,
+          captionPrefix: this.settings.captionPrefix,
+          includeCaptions: this.settings.includeCaptions,
+          sourcePageUrl: cand.sourcePageUrl,
+          includeSourceLinks: this.settings.includeSourceLinks,
+        });
+      } else {
+        const downloaded = await this.downloadImage(cand.url, cand.thumbnailUrl);
+        const ext = inferExtensionFromUrlOrMime(cand.url, cand.mime);
+        const conceptSlug = slugifyFilename(item.suggestion.concept);
+        const vaultPath = await this.uniquePath(
+          `${targetFolder}/${String(i + 1).padStart(2, "0")}-${conceptSlug}.${ext}`
+        );
 
-      await this.app.vault.adapter.writeBinary(vaultPath, downloaded);
+        await this.app.vault.adapter.writeBinary(vaultPath, downloaded);
 
-      operations.push({
-        concept: item.suggestion.concept,
-        anchorHeading: item.suggestion.anchorHeading,
-        anchorSnippet: item.suggestion.anchorSnippet,
-        vaultImagePath: vaultPath,
-        widthPx: item.widthPx,
-        caption: item.caption,
-        captionPrefix: this.settings.captionPrefix,
-        includeCaptions: this.settings.includeCaptions,
-        sourcePageUrl: cand.sourcePageUrl,
-        includeSourceLinks: this.settings.includeSourceLinks,
-      });
+        operations.push({
+          concept: item.suggestion.concept,
+          anchorHeading: item.suggestion.anchorHeading,
+          anchorSnippet: item.suggestion.anchorSnippet,
+          vaultImagePath: vaultPath,
+          widthPx: item.widthPx,
+          caption: item.caption,
+          captionPrefix: this.settings.captionPrefix,
+          includeCaptions: this.settings.includeCaptions,
+          sourcePageUrl: cand.sourcePageUrl,
+          includeSourceLinks: this.settings.includeSourceLinks,
+        });
+      }
     }
 
     let insertedCount = 0;
@@ -285,7 +305,8 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
       return res.content;
     });
 
-    new Notice(`Inserted ${insertedCount} visual(s) into "${file.basename}".`);
+    const modeNote = useUrlOnly ? " (via URL, 0 KB stored)" : "";
+    new Notice(`Inserted ${insertedCount} visual(s) into "${file.basename}"${modeNote}.`);
   }
 
   private async downloadImage(

@@ -1,4 +1,5 @@
 export type AiProvider = "gemini" | "openrouter" | "groq" | "openai";
+export type ImageEmbedMode = "url" | "download";
 
 export interface VisualPluginSettings {
   aiProvider: AiProvider;
@@ -10,6 +11,7 @@ export interface VisualPluginSettings {
   openaiModel: string;
   maxImagesPerNote: number;
   imageWidthPx: number;
+  imageEmbedMode: ImageEmbedMode;
   attachmentsFolder: string;
   includeCaptions: boolean;
   includeSourceLinks: boolean;
@@ -34,6 +36,7 @@ export const DEFAULT_SETTINGS: VisualPluginSettings = {
   openaiModel: "gpt-4o-mini",
   maxImagesPerNote: 4,
   imageWidthPx: 420,
+  imageEmbedMode: "url",
   attachmentsFolder: "attachments/visuals",
   includeCaptions: true,
   includeSourceLinks: true,

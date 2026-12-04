@@ -145,6 +145,33 @@ describe("inserter", () => {
     assert.ok(res.content.includes("[Source ↗](https://pwonlyias.com/article-371)"));
   });
 
+  it("embeds remote image URLs directly without local downloads and avoids duplicating them", () => {
+    const md = "### Habeas Corpus\nProtect citizens against unlawful detention.\n";
+    const op = {
+      concept: "Habeas Corpus Diagram",
+      anchorHeading: "Habeas Corpus",
+      imageUrl: "https://example.com/images/habeas (chart) 1.png",
+      widthPx: 420,
+      caption: "Overview of habeas corpus.",
+      captionPrefix: "Figure:",
+      includeCaptions: true,
+      sourcePageUrl: "https://example.com/article",
+      includeSourceLinks: true,
+    };
+
+    const first = insertVisualsIntoMarkdown(md, [op]);
+    assert.equal(first.insertedCount, 1);
+    assert.ok(
+      first.content.includes(
+        "> ![Habeas Corpus Diagram|420](https://example.com/images/habeas%20%28chart%29%201.png)\n> *Figure: Overview of habeas corpus. · [Source ↗](https://example.com/article)*"
+      )
+    );
+
+    const second = insertVisualsIntoMarkdown(first.content, [op]);
+    assert.equal(second.insertedCount, 0);
+    assert.equal(second.content, first.content);
+  });
+
   it("slugifies filenames and infers extensions cleanly", () => {
     assert.equal(slugifyFilename("Treaty of Westphalia (1648)!"), "treaty-of-westphalia-1648");
     assert.equal(inferExtensionFromUrlOrMime("https://upload.wikimedia.org/a/b/Pic.PNG?width=800"), "png");

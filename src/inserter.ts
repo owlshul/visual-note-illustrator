@@ -2,7 +2,8 @@ export interface VisualInsertOperation {
   concept?: string;
   anchorHeading?: string;
   anchorSnippet?: string;
-  vaultImagePath: string;
+  vaultImagePath?: string;
+  imageUrl?: string;
   widthPx: number;
   caption?: string;
   captionPrefix?: string;
@@ -55,8 +56,34 @@ export function inferExtensionFromUrlOrMime(url: string, mime?: string): string 
   return "jpg";
 }
 
+function sanitizeMarkdownImageUrl(url: string): string {
+  return url
+    .trim()
+    .replace(/ /g, "%20")
+    .replace(/\(/g, "%28")
+    .replace(/\)/g, "%29")
+    .replace(/</g, "%3C")
+    .replace(/>/g, "%3E");
+}
+
+function sanitizeMarkdownAlt(text?: string): string {
+  if (!text) return "";
+  return text.replace(/[|[\]()\r\n]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+}
+
 function formatEmbedBlock(op: VisualInsertOperation): string[] {
-  const embed = `> ![[${op.vaultImagePath}|${Math.max(150, op.widthPx)}]]`;
+  const width = Math.max(150, op.widthPx);
+  let embed = "";
+  if (op.imageUrl?.trim()) {
+    const safeUrl = sanitizeMarkdownImageUrl(op.imageUrl);
+    const alt = sanitizeMarkdownAlt(op.concept);
+    embed = alt ? `> ![${alt}|${width}](${safeUrl})` : `> ![|${width}](${safeUrl})`;
+  } else if (op.vaultImagePath?.trim()) {
+    embed = `> ![[${op.vaultImagePath.trim()}|${width}]]`;
+  } else {
+    return [];
+  }
+
   const hasSource = Boolean(op.includeSourceLinks && op.sourcePageUrl?.trim());
   const sourceLink = hasSource ? `[Source ↗](${op.sourcePageUrl!.trim()})` : "";
 
@@ -294,11 +321,21 @@ export function insertVisualsIntoMarkdown(
   const scheduled: Array<{ lineIndex: number; block: string[] }> = [];
 
   for (const op of operations) {
-    if (fullTextLower.includes(op.vaultImagePath.toLowerCase())) {
+    const rawTarget = op.imageUrl?.trim() || op.vaultImagePath?.trim() || "";
+    if (!rawTarget) continue;
+    const sanitizedTarget = op.imageUrl?.trim()
+      ? sanitizeMarkdownImageUrl(op.imageUrl)
+      : rawTarget;
+    if (
+      fullTextLower.includes(rawTarget.toLowerCase()) ||
+      fullTextLower.includes(sanitizedTarget.toLowerCase())
+    ) {
       continue;
     }
+    const block = formatEmbedBlock(op);
+    if (block.length === 0) continue;
     const lineIndex = findInsertionLineIndex(lines, masked, op);
-    scheduled.push({ lineIndex, block: formatEmbedBlock(op) });
+    scheduled.push({ lineIndex, block });
   }
 
   // Sort descending by lineIndex so earlier line indices never shift

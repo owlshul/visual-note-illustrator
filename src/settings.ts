@@ -1,7 +1,7 @@
 import { App, PluginSettingTab, Setting } from "obsidian";
 import { discoverSharedApiKeys, mergeKeysWithShared } from "./key-importer";
 import type VisualNoteIllustratorPlugin from "./main";
-import type { AiProvider } from "./types";
+import type { AiProvider, ImageEmbedMode } from "./types";
 
 export class VisualNoteIllustratorSettingTab extends PluginSettingTab {
   private readonly plugin: VisualNoteIllustratorPlugin;
@@ -321,8 +321,24 @@ export class VisualNoteIllustratorSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
+      .setName("Image storage mode")
+      .setDesc(
+        "URL-only embeds images directly with zero vault storage (needs internet). Switch to Download if you want local offline copies."
+      )
+      .addDropdown((drop) =>
+        drop
+          .addOption("url", "Embed image URLs directly (Zero storage)")
+          .addOption("download", "Download images to vault (Works offline)")
+          .setValue(this.plugin.settings.imageEmbedMode)
+          .onChange(async (val) => {
+            this.plugin.settings.imageEmbedMode = val as ImageEmbedMode;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
       .setName("Local attachments folder")
-      .setDesc("Downloaded images are saved here so they work offline and sync to iPad.")
+      .setDesc("Only used when Image storage mode is set to Download.")
       .addText((text) =>
         text
           .setPlaceholder("attachments/visuals")
