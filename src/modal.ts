@@ -38,14 +38,30 @@ export class VisualPreviewModal extends Modal {
     contentEl.addClass("vni-modal");
 
     contentEl.createEl("h2", { text: "Visual Note Illustrator" });
+    const accepted = this.items.filter((it) => it.enabled && it.candidates.length > 0);
+    const skipped = this.items.filter((it) => !it.enabled || it.candidates.length === 0);
+
     contentEl.createEl("p", {
-      text: "Review AI-selected concepts, swap images if needed, and insert sized local copies with captions.",
+      text:
+        accepted.length > 0
+          ? `${accepted.length} verified visual(s) ready. Tap Download & Insert Selected.`
+          : "No high-confidence images matched automatically. Try custom search below.",
       cls: "vni-subtitle",
     });
 
     const listEl = contentEl.createDiv({ cls: "vni-card-list" });
-    for (const item of this.items) {
+    for (const item of accepted) {
       this.renderCard(listEl, item);
+    }
+
+    if (skipped.length > 0) {
+      const details = listEl.createEl("details", { cls: "vni-skipped-group" });
+      details.createEl("summary", {
+        text: `Skipped ${skipped.length} low-relevance concept(s) — tap to review`,
+      });
+      for (const item of skipped) {
+        this.renderCard(details, item);
+      }
     }
 
     const footer = contentEl.createDiv({ cls: "vni-footer" });

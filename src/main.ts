@@ -164,39 +164,40 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
         `Finding and verifying best visuals for ${suggestions.length} concept(s)...`
       );
 
-      // Search image candidates in parallel, then run Vision verification with concurrency 2
+      // Search image candidates in parallel, then run Vision verification sequentially
+      // so we avoid rate-limit bursts and prevent picking duplicate images across concepts.
       const rawBatches = await Promise.all(
         suggestions.map((suggestion) =>
           findCandidatesForSuggestion(suggestion, this.settings, effectiveKeys, this.http)
         )
       );
 
-      const plannedItems: PlannedVisualItem[] = new Array(suggestions.length);
-      let cursor = 0;
-      const runWorker = async () => {
-        while (cursor < suggestions.length) {
-          const idx = cursor++;
-          const suggestion = suggestions[idx];
-          const ranked = await rerankCandidatesWithVision(
-            file.basename,
-            suggestion,
-            rawBatches[idx],
-            this.settings,
-            effectiveKeys,
-            this.http
-          );
-          plannedItems[idx] = {
-            suggestion,
-            candidates: ranked.candidates,
-            selectedIndex: 0,
-            enabled: ranked.accepted && ranked.candidates.length > 0,
-            caption: ranked.improvedCaption ?? suggestion.caption,
-            widthPx: this.settings.imageWidthPx,
-            relevanceNote: ranked.relevanceNote,
-          };
+      const plannedItems: PlannedVisualItem[] = [];
+      const usedUrls = new Set<string>();
+      for (let i = 0; i < suggestions.length; i++) {
+        const suggestion = suggestions[i];
+        const ranked = await rerankCandidatesWithVision(
+          file.basename,
+          suggestion,
+          rawBatches[i],
+          this.settings,
+          effectiveKeys,
+          this.http,
+          usedUrls
+        );
+        if (ranked.accepted && ranked.candidates[0]) {
+          usedUrls.add(ranked.candidates[0].url.split("?")[0]);
         }
-      };
-      await Promise.all([runWorker(), runWorker()]);
+        plannedItems.push({
+          suggestion,
+          candidates: ranked.candidates,
+          selectedIndex: 0,
+          enabled: ranked.accepted && ranked.candidates.length > 0,
+          caption: ranked.improvedCaption ?? suggestion.caption,
+          widthPx: this.settings.imageWidthPx,
+          relevanceNote: ranked.relevanceNote,
+        });
+      }
 
       loadingNotice.hide();
 

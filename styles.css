@@ -93,10 +93,24 @@
 .vni-thumb {
   width: 100%;
   height: 135px;
-  object-fit: cover;
+  object-fit: contain;
   border-radius: 6px;
   border: 1px solid var(--background-modifier-border);
-  background-color: var(--background-primary);
+  background-color: #ebe3d3;
+}
+
+.vni-skipped-group {
+  margin-top: 4px;
+  padding: 8px 10px;
+  border: 1px dashed var(--background-modifier-border);
+  border-radius: 8px;
+}
+
+.vni-skipped-group > summary {
+  cursor: pointer;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  margin-bottom: 8px;
 }
 
 .vni-no-image {

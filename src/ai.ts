@@ -153,9 +153,9 @@ function buildPrompt(noteTitle: string, markdownBody: string, maxImages: number)
     "",
     "STRICT RELEVANCE RULES (critical):",
     "1. NEVER pick a scholar, commentator, or person who is only name-dropped in a passing citation (e.g. if a sentence says 'McIlwain argues...' while explaining Athenian constitutionalism, do NOT show McIlwain's portrait—show the Athenian Assembly/Pnyx or Aristotle's classification!).",
-    "2. NEVER suggest flags, coats of arms, seals, simple logos, signatures, or blank outline maps. They add clutter, not understanding.",
-    "3. Prefer realistic, commonly photographed/illustrated subjects (primary documents/manuscripts, historical paintings, institutional landmarks, well-known diagrams) rather than inventing hyper-specific imaginary scenes that won't exist in Wikimedia/Wikipedia.",
-    "4. Quality over quantity: if only 2 or 3 moments in the note truly deserve an image, return only 2 or 3. Do NOT force weak filler.",
+    "2. NEVER suggest flags, coats of arms, national emblems (like State Emblem of India / Ashoka Chakra), seals, logos, signatures, or blank outline maps. They add clutter, not understanding.",
+    "3. NEVER invent imaginary textbook diagrams (like 'Diagram of De Facto vs De Jure Asymmetry') that won't exist on Wikipedia/Wikimedia. Instead, pick REAL, well-documented subjects from the note that actually have iconic maps, historical photographs, landmarks, documents, or portraits on Wikipedia (e.g. 'Instrument of Accession (Jammu and Kashmir)', 'States and union territories of India', 'Seven Sister States', 'Parliament House, New Delhi', 'B. R. Ambedkar').",
+    "4. NEVER pick multiple overlapping legal clauses that point to the same generic topic. Prefer 2–4 distinct, genuinely visual moments.",
     "",
     "Output JSON array of objects, each with:",
     "- `concept`: specific visual subject (e.g., 'Magna Carta (1215) Manuscript')",
@@ -410,13 +410,17 @@ export interface VisionRerankResult {
 export async function rerankCandidatesWithVision(
   noteTitle: string,
   suggestion: VisualConceptSuggestion,
-  candidates: ImageCandidate[],
+  rawCandidates: ImageCandidate[],
   settings: VisualPluginSettings,
   keys: DeviceApiKeys,
-  http: HttpRequestFn
+  http: HttpRequestFn,
+  excludeUrls: Set<string> = new Set()
 ): Promise<VisionRerankResult> {
+  const candidates = rawCandidates.filter(
+    (c) => !excludeUrls.has(c.url.split("?")[0])
+  );
   if (candidates.length === 0) {
-    return { candidates: [], accepted: false, relevanceNote: "No candidates found." };
+    return { candidates: [], accepted: false, relevanceNote: "No unique candidates found." };
   }
 
   const geminiKey = keys.geminiApiKey.trim();
@@ -424,17 +428,18 @@ export async function rerankCandidatesWithVision(
     return { candidates, accepted: true };
   }
 
-  const inspectList = candidates.slice(0, 5);
+  const inspectList = candidates.slice(0, 6);
   const fetched = await Promise.all(
     inspectList.map(async (cand, idx) => {
       try {
-        const thumbUrl = toLightweightThumbUrl(cand.thumbnailUrl || cand.url, 400);
+        // Use exact thumbnailUrl/url returned by API — rewriting Wikimedia px widths causes 404/429 on CDN!
+        const thumbUrl = cand.thumbnailUrl || cand.url;
         const res = await http({
           url: thumbUrl,
           method: "GET",
-          headers: { "Api-User-Agent": "VisualNoteIllustrator/1.2 (Obsidian Plugin)" },
+          headers: { "Api-User-Agent": "VisualNoteIllustrator/1.3 (Obsidian Plugin)" },
         });
-        if (res.status >= 200 && res.status < 300 && res.arrayBuffer.byteLength > 0 && res.arrayBuffer.byteLength < 2_500_000) {
+        if (res.status >= 200 && res.status < 300 && res.arrayBuffer.byteLength > 0 && res.arrayBuffer.byteLength < 3_000_000) {
           const bytes = new Uint8Array(res.arrayBuffer);
           const mimeType = detectMimeFromBytes(bytes);
           if (!mimeType) return null;
@@ -454,7 +459,11 @@ export async function rerankCandidatesWithVision(
 
   const valid = fetched.filter((x): x is NonNullable<typeof x> => x !== null);
   if (valid.length === 0) {
-    return { candidates, accepted: true };
+    return {
+      candidates,
+      accepted: false,
+      relevanceNote: "Could not load candidate thumbnails for visual verification.",
+    };
   }
 
   const parts: Array<Record<string, unknown>> = [
@@ -467,8 +476,8 @@ export async function rerankCandidatesWithVision(
         `Note section excerpt:\n"""\n${suggestion.contextExcerpt ?? ""}\n"""`,
         "",
         "Task: Inspect each candidate image AND read its real title/source description below.",
-        "1. Do NOT force an image if none genuinely help a student understand this specific section (set bestIndex: -1 if all are irrelevant, flags, logos, blank maps, or obscure tangents).",
-        "2. Pick the real image whose actual visual content + source caption is most relevant to this note section.",
+        "1. STRICT REJECTION: Set bestIndex: -1 if ALL candidates are generic government emblems/crests (like Lion Capital / State Emblem), flags, seals, blurry scans, overly broad maps (e.g. whole British Empire when only Kashmir 1947 is discussed), or loosely related clutter. The user wants zero manual scrolling—only accept if the top image is genuinely crisp, specific, and helpful!",
+        "2. Pick the real image whose actual visual content + source caption is most directly relevant to this note section.",
         "3. Write `improvedCaption` strictly grounded in what the CHOSEN image actually depicts (using its real title/description) and why it connects to the note—never invent details not in the real image.",
         "Return ONLY JSON: {\"bestIndex\": <number from candidates or -1 if none fit>, \"orderedIndices\": [<all candidate indices best to worst>], \"improvedCaption\": \"<concise 1-sentence caption grounded in the actual chosen image>\", \"relevanceNote\": \"<brief 1-sentence explanation of why it fits or why none fit>\"}",
         "",
