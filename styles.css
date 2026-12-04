@@ -602,6 +602,23 @@
   border-color: var(--interactive-accent);
 }
 
+/* Segmented twin-pill look when docked flush beside PlatoReader's Explain pill */
+.plato-floating-pill.vni-plato-docked .plato-floating-pill-btn {
+  border-radius: 999px 0 0 999px !important;
+  border-right: none !important;
+}
+
+.vni-floating-pill.is-docked .vni-floating-pill-btn {
+  border-radius: 0 999px 999px 0;
+  border-left: 1px solid var(--background-modifier-border-hover, var(--background-modifier-border));
+  margin-left: 0;
+}
+
+.vni-floating-pill.is-touch .vni-floating-pill-btn {
+  height: 34px;
+  font-size: 13px;
+}
+
 /* Google Images Sidebar View */
 .vni-sidebar-root {
   display: flex;

@@ -223,8 +223,8 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
     if (this.pillTimer !== null) {
       window.clearTimeout(this.pillTimer);
     }
-    // Slight delay lets PlatoReader's Explain pill position first so we sit cleanly beside it
-    const delay = this.isTouchDevice() ? 380 : 120;
+    // Match PlatoReader's 300ms desktop / 350ms touch cadence so both pills dock cleanly at once
+    const delay = this.isTouchDevice() ? 390 : 320;
     this.pillTimer = window.setTimeout(() => {
       this.pillTimer = null;
       const captured = this.captureSelection();

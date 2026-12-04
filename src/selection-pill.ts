@@ -31,6 +31,10 @@ export class FloatingVisualPill {
   private readonly onTrigger: () => void;
   private visible = false;
   private lastTouchActivateAt = 0;
+  private lastRect: PillAnchorRect | null = null;
+  private lastTouchMode = false;
+  private dockedPlatoEl: HTMLElement | null = null;
+  private observer: MutationObserver | null = null;
 
   constructor(onTrigger: () => void) {
     this.onTrigger = onTrigger;
@@ -80,6 +84,19 @@ export class FloatingVisualPill {
 
     this.el.appendChild(this.button);
     document.body.appendChild(this.el);
+
+    // Re-dock cleanly whenever PlatoReader's Explain pill appears/hides around the same selection
+    this.observer = new MutationObserver(() => {
+      if (this.visible && this.lastRect) {
+        this.positionRelativeToAnchor(this.lastRect, this.lastTouchMode);
+      }
+    });
+    this.observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["class"],
+    });
   }
 
   containsTarget(target: EventTarget | null): boolean {
@@ -90,54 +107,82 @@ export class FloatingVisualPill {
     return this.visible;
   }
 
-  show(rect: PillAnchorRect, isTouchDevice = false): void {
-    const pillWidth = isTouchDevice ? 90 : 82;
+  private clearDockedStyling(): void {
+    this.el.classList.remove("is-docked");
+    if (this.dockedPlatoEl) {
+      this.dockedPlatoEl.classList.remove("vni-plato-docked");
+      this.dockedPlatoEl = null;
+    }
+  }
+
+  private positionRelativeToAnchor(rect: PillAnchorRect, isTouchDevice: boolean): void {
+    const pillWidth = isTouchDevice ? 84 : 74;
     const pillHeight = isTouchDevice ? 34 : 28;
     const margin = 10;
     const vv = window.visualViewport;
     const viewportWidth = vv?.width ?? window.innerWidth;
     const viewportHeight = vv?.height ?? window.innerHeight;
 
-    // Coordinate with PlatoReader's floating "Explain" pill so both sit side-by-side cleanly
     const platoPillEl = document.querySelector(".plato-floating-pill.is-visible");
-    let x: number;
-    let y: number;
-
     if (platoPillEl instanceof HTMLElement) {
       const pRect = platoPillEl.getBoundingClientRect();
-      const rightCandidate = pRect.right + 8;
-      const leftCandidate = pRect.left - pillWidth - 8;
-      if (rightCandidate + pillWidth <= viewportWidth - margin) {
-        x = rightCandidate;
-      } else if (leftCandidate >= margin) {
-        x = leftCandidate;
-      } else {
-        x = Math.max(margin, Math.min(rect.right - pillWidth, viewportWidth - pillWidth - margin));
-      }
-      y = Math.max(margin, Math.min(pRect.top, viewportHeight - pillHeight - margin));
-    } else {
+      const platoWidth = Math.max(70, Math.round(pRect.width) || (isTouchDevice ? 92 : 82));
+      const totalWidth = platoWidth + pillWidth;
       const midX = (rect.left + rect.right) / 2;
-      x = Math.max(margin, Math.min(midX - pillWidth / 2, viewportWidth - pillWidth - margin));
-      const clearance = isTouchDevice ? 60 : 8;
-      const aboveY = rect.top - pillHeight - clearance;
-      const belowY = rect.bottom + clearance;
-      y = aboveY >= margin ? aboveY : belowY;
-      y = Math.max(margin, Math.min(y, viewportHeight - pillHeight - margin));
+      const startX = Math.max(
+        margin,
+        Math.min(Math.round(midX - totalWidth / 2), viewportWidth - totalWidth - margin)
+      );
+      const alignedY = Math.max(
+        margin,
+        Math.min(Math.round(pRect.top), viewportHeight - pillHeight - margin)
+      );
+
+      platoPillEl.style.left = `${startX}px`;
+      platoPillEl.classList.add("vni-plato-docked");
+      this.dockedPlatoEl = platoPillEl;
+
+      this.el.classList.add("is-docked");
+      this.el.classList.toggle("is-touch", isTouchDevice);
+      this.el.style.left = `${startX + platoWidth}px`;
+      this.el.style.top = `${alignedY}px`;
+      return;
     }
+
+    this.clearDockedStyling();
+    this.el.classList.toggle("is-touch", isTouchDevice);
+
+    const midX = (rect.left + rect.right) / 2;
+    const x = Math.max(margin, Math.min(midX - pillWidth / 2, viewportWidth - pillWidth - margin));
+    const clearance = isTouchDevice ? 60 : 8;
+    const aboveY = rect.top - pillHeight - clearance;
+    const belowY = rect.bottom + clearance;
+    let y = aboveY >= margin ? aboveY : belowY;
+    y = Math.max(margin, Math.min(y, viewportHeight - pillHeight - margin));
 
     this.el.style.left = `${Math.round(x)}px`;
     this.el.style.top = `${Math.round(y)}px`;
+  }
+
+  show(rect: PillAnchorRect, isTouchDevice = false): void {
+    this.lastRect = rect;
+    this.lastTouchMode = isTouchDevice;
+    this.positionRelativeToAnchor(rect, isTouchDevice);
     this.el.classList.add("is-visible");
     this.visible = true;
   }
 
   hide(): void {
+    this.clearDockedStyling();
+    this.lastRect = null;
     if (!this.visible) return;
     this.visible = false;
     this.el.classList.remove("is-visible");
   }
 
   destroy(): void {
+    this.observer?.disconnect();
+    this.observer = null;
     this.hide();
     this.el.remove();
   }
