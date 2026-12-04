@@ -811,9 +811,42 @@ const TRUSTED_EDU_HINTS = [
   "insightsonindia",
 ];
 
+const DIAGRAM_VISUAL_HINTS = [
+  "diagram",
+  "infographic",
+  "chart",
+  "mindmap",
+  "mind map",
+  "flowchart",
+  "flow chart",
+  "comparison",
+  "difference",
+  "summary",
+  "features",
+  "types",
+  "upsc",
+  "slide",
+  "table",
+  "framework",
+  "vs",
+];
+
+const PLACE_BUILDING_PENALTIES = [
+  "courthouse",
+  "courtroom",
+  "supreme court building",
+  "parliament building",
+  "facade",
+  "exterior",
+  "building",
+  "campus",
+  "auditorium",
+  "statue outside",
+];
+
 /**
- * Fast, zero-API candidate sorter that puts relevant, clean, high-resolution,
- * non-duplicate candidates first without burning extra AI calls.
+ * Fast, zero-API candidate sorter that prefers study diagrams/infographics/charts
+ * (and portraits for people), while avoiding generic building/courtroom photos.
  */
 export function rankCandidatesLocally(
   suggestion: VisualConceptSuggestion,
@@ -824,6 +857,14 @@ export function rankCandidatesLocally(
     (c) => !excludeUrls.has(c.url.split("?")[0])
   );
   if (unique.length <= 1) return unique;
+
+  const isDiagramConcept =
+    suggestion.imageCategory.toUpperCase().includes("DIAGRAM") ||
+    suggestion.imageCategory.toUpperCase().includes("POSTER");
+  const isPortraitOrMap =
+    suggestion.imageCategory.toUpperCase().includes("PORTRAIT") ||
+    suggestion.imageCategory.toUpperCase().includes("MAP") ||
+    suggestion.imageCategory.toUpperCase().includes("DOCUMENT");
 
   const keywords = `${suggestion.concept} ${suggestion.primarySearchQuery}`
     .toLowerCase()
@@ -837,18 +878,30 @@ export function rankCandidatesLocally(
     for (const kw of keywords) {
       if (hay.includes(kw)) score += 6;
     }
+
+    if (isDiagramConcept) {
+      for (const cue of DIAGRAM_VISUAL_HINTS) {
+        if (hay.includes(cue)) score += 10;
+      }
+      for (const bad of PLACE_BUILDING_PENALTIES) {
+        if (hay.includes(bad)) score -= 14;
+      }
+      if (cand.source === "DuckDuckGo" || cand.source === "Serper") score += 10;
+    } else if (isPortraitOrMap) {
+      if (cand.source === "Wikipedia" || cand.source === "Wikimedia") score += 8;
+    }
+
     for (const hint of TRUSTED_EDU_HINTS) {
       if (hay.includes(hint)) {
-        score += 10;
+        score += 8;
         break;
       }
     }
-    if (cand.source === "DuckDuckGo" || cand.source === "Serper") score += 4;
-    if (cand.source === "Wikipedia") score += 4;
+
     if (cand.width >= 400 && cand.width <= 2400) score += 4;
     if (cand.width > 0 && cand.height > 0) {
       const ratio = cand.width / cand.height;
-      if (ratio >= 0.5 && ratio <= 2.4) score += 3;
+      if (ratio >= 0.55 && ratio <= 2.3) score += 3;
     }
     return score;
   };
@@ -881,7 +934,9 @@ export async function findCandidatesForSuggestion(
     if (exactList.length > 0) pushUnique(exactList);
   }
 
-  // 2. Serper (Google Images) / SearXNG / Wikipedia / Wikimedia / Brave across search queries
+  // 2. Prioritize DuckDuckGo/Serper/SearXNG for study diagrams & infographics;
+  // include Wikipedia/Wikimedia especially for portraits, maps, documents, or when web search is sparse.
+  const isDiagramCategory = suggestion.imageCategory.toUpperCase().includes("DIAGRAM");
   for (const query of suggestion.searchQueries) {
     const tasks: Array<Promise<ImageCandidate[]>> = [];
     if (settings.enableSerper && keys.serperApiKey.trim()) {
@@ -890,17 +945,17 @@ export async function findCandidatesForSuggestion(
     if (settings.enableSearxng && settings.searxngUrl.trim()) {
       tasks.push(searchSearxngImages(query, settings.searxngUrl, http));
     }
+    if (settings.enableDuckDuckGo) {
+      tasks.push(searchDuckDuckGoImages(query, http));
+    }
     if (settings.enableBrave && keys.braveApiKey.trim()) {
       tasks.push(searchBraveImages(query, keys.braveApiKey, http));
     }
-    if (settings.enableWikipedia) {
+    if (settings.enableWikipedia && (!isDiagramCategory || suggestion.wikipediaTitle)) {
       tasks.push(searchWikipediaImages(query, http));
     }
     if (settings.enableWikimedia) {
       tasks.push(searchWikimediaCommons(query, http));
-    }
-    if (settings.enableDuckDuckGo) {
-      tasks.push(searchDuckDuckGoImages(query, http));
     }
 
     const batches = await Promise.all(tasks);
