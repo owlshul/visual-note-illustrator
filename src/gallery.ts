@@ -1,6 +1,85 @@
-import { Notice, TFile, type App, type MarkdownPostProcessorContext } from "obsidian";
+import { Modal, Notice, TFile, type App, type MarkdownPostProcessorContext } from "obsidian";
 import { formatSingleImageQuote } from "./inserter";
 import type { GallerySlide, VisualGalleryData } from "./types";
+
+class ImageZoomModal extends Modal {
+  private readonly slides: GallerySlide[];
+  private readonly concept: string;
+  private idx: number;
+  private readonly onChangeIndex?: (newIdx: number) => void;
+
+  constructor(
+    app: App,
+    slides: GallerySlide[],
+    concept: string,
+    startIndex: number,
+    onChangeIndex?: (newIdx: number) => void
+  ) {
+    super(app);
+    this.slides = slides;
+    this.concept = concept;
+    this.idx = Math.max(0, Math.min(startIndex, slides.length - 1));
+    this.onChangeIndex = onChangeIndex;
+  }
+
+  onOpen(): void {
+    this.modalEl.addClass("vni-zoom-modal");
+    this.renderZoomed();
+  }
+
+  private renderZoomed(): void {
+    const { contentEl } = this;
+    contentEl.empty();
+    const slide = this.slides[this.idx];
+    if (!slide) return;
+
+    const wrap = contentEl.createDiv({ cls: "vni-zoom-wrap" });
+    const topBar = wrap.createDiv({ cls: "vni-zoom-top" });
+    topBar.createSpan({
+      text: `${this.concept} (${this.idx + 1} / ${this.slides.length})`,
+      cls: "vni-zoom-title",
+    });
+
+    const rightBtns = topBar.createDiv({ cls: "vni-zoom-top-btns" });
+    if (slide.sourcePageUrl) {
+      rightBtns.createEl("a", {
+        text: "Open site ↗",
+        href: slide.sourcePageUrl,
+        cls: "vni-source-link",
+        attr: { target: "_blank", rel: "noopener noreferrer" },
+      });
+    }
+    const closeBtn = rightBtns.createEl("button", { text: "Close", attr: { type: "button" } });
+    closeBtn.addEventListener("click", () => this.close());
+
+    const imgStage = wrap.createDiv({ cls: "vni-zoom-stage" });
+    const img = imgStage.createEl("img", {
+      cls: "vni-zoom-img",
+      attr: { src: resolveSlideSrc(this.app, slide.url), alt: slide.title || this.concept },
+    });
+    img.addEventListener("error", () => {
+      if (slide.thumbnailUrl && img.src !== slide.thumbnailUrl) {
+        img.src = resolveSlideSrc(this.app, slide.thumbnailUrl);
+      }
+    });
+
+    if (this.slides.length > 1) {
+      const nav = wrap.createDiv({ cls: "vni-zoom-nav" });
+      const prev = nav.createEl("button", { text: "‹ Prev", attr: { type: "button" } });
+      const next = nav.createEl("button", { text: "Next ›", attr: { type: "button" } });
+      prev.addEventListener("click", () => {
+        this.idx = (this.idx - 1 + this.slides.length) % this.slides.length;
+        this.onChangeIndex?.(this.idx);
+        this.renderZoomed();
+      });
+      next.addEventListener("click", () => {
+        this.idx = (this.idx + 1) % this.slides.length;
+        this.onChangeIndex?.(this.idx);
+        this.renderZoomed();
+      });
+    }
+  }
+}
 
 function resolveSlideSrc(app: App, rawUrl: string): string {
   const trimmed = rawUrl.trim();
@@ -153,10 +232,16 @@ export function renderVisualGalleryBlock(
       attr: {
         src: resolveSlideSrc(app, slide.url),
         alt: slide.title || gallery.concept,
+        title: "Click to zoom",
         loading: "lazy",
       },
     });
-    img.style.width = `${Math.max(150, gallery.widthPx)}px`;
+    img.addEventListener("click", () => {
+      new ImageZoomModal(app, gallery.slides, gallery.concept, currentIdx, (newIdx) => {
+        currentIdx = newIdx;
+        renderSlide();
+      }).open();
+    });
 
     let triedThumb = false;
     img.addEventListener("error", () => {

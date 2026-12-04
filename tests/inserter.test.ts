@@ -246,6 +246,34 @@ describe("inserter", () => {
     );
   });
 
+  it("inserts after a closing fenced code block instead of splitting an open ASCII diagram fence", () => {
+    const md = [
+      "### Step 2: Visual Mind-Map of Unit III",
+      "",
+      "```",
+      "TRADITIONAL IR",
+      "   |",
+      "   +--> FEMINISM",
+      "```",
+      "",
+      "### Step 3: Next Section",
+    ].join("\n");
+
+    const res = insertVisualsIntoMarkdown(md, [
+      {
+        concept: "Unit III Mind Map",
+        anchorHeading: "Step 2: Visual Mind-Map of Unit III",
+        imageUrl: "https://example.com/map.png",
+        widthPx: 420,
+        includeCaptions: false,
+      },
+    ]);
+
+    assert.equal(res.insertedCount, 1);
+    const fenceCloseIdx = res.content.indexOf("```\n\n> ![Unit III Mind Map|420]");
+    assert.ok(fenceCloseIdx >= 0, "Visual embed must be inserted AFTER the closing ``` fence, never inside it");
+  });
+
   it("slugifies filenames and infers extensions cleanly", () => {
     assert.equal(slugifyFilename("Treaty of Westphalia (1648)!"), "treaty-of-westphalia-1648");
     assert.equal(inferExtensionFromUrlOrMime("https://upload.wikimedia.org/a/b/Pic.PNG?width=800"), "png");

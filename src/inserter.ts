@@ -360,7 +360,7 @@ function findInsertionLineIndex(
           headingNorm.includes(targetHeading) ||
           targetHeading.includes(headingNorm)
         ) {
-          // Skip blank lines and `---` dividers right under the heading to land after its opening paragraph
+          // Skip blank lines and `---` dividers right under the heading to land after its opening paragraph (or entire code fence)
           let cursor = i + 1;
           while (
             cursor < lines.length &&
@@ -370,6 +370,12 @@ function findInsertionLineIndex(
           }
           if (cursor >= lines.length || isHeadingLine(lines[cursor]).isHeading) {
             return i;
+          }
+          if (masked[cursor]) {
+            while (cursor < lines.length && masked[cursor]) {
+              cursor++;
+            }
+            return Math.max(i, cursor - 1);
           }
           return advanceToSafeBlockEnd(lines, masked, cursor);
         }
