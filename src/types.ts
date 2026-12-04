@@ -13,6 +13,8 @@ export interface VisualPluginSettings {
   imageWidthPx: number;
   imageEmbedMode: ImageEmbedMode;
   embedAsGallery: boolean;
+  enableSelectionPill: boolean;
+  quickSearchSuffix: string;
   attachmentsFolder: string;
   includeCaptions: boolean;
   includeSourceLinks: boolean;
@@ -39,6 +41,8 @@ export const DEFAULT_SETTINGS: VisualPluginSettings = {
   imageWidthPx: 420,
   imageEmbedMode: "url",
   embedAsGallery: true,
+  enableSelectionPill: true,
+  quickSearchSuffix: "visual",
   attachmentsFolder: "attachments/visuals",
   includeCaptions: true,
   includeSourceLinks: true,

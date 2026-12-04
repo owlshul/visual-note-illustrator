@@ -321,6 +321,33 @@ export class VisualNoteIllustratorSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
+      .setName("Show floating 'Images' pill when selecting text")
+      .setDesc(
+        "Highlight any heading or phrase to pop up an Images button (right beside Explain) that opens Google Images in the sidebar."
+      )
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.settings.enableSelectionPill)
+          .onChange(async (val) => {
+            this.plugin.settings.enableSelectionPill = val;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Quick search suffix word")
+      .setDesc("Word appended when searching highlighted text in Google Images (e.g. visual, diagram, illustration). Leave blank for exact text.")
+      .addText((text) =>
+        text
+          .setPlaceholder("visual")
+          .setValue(this.plugin.settings.quickSearchSuffix)
+          .onChange(async (val) => {
+            this.plugin.settings.quickSearchSuffix = val.trim();
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
       .setName("Insert all candidates as swipeable slideshow")
       .setDesc(
         "Embeds all found image choices into a compact gallery card with Next/Prev buttons & iPad swipe so you can browse alternates anytime."

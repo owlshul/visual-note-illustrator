@@ -1,4 +1,4 @@
-import { MarkdownView, Notice, Plugin, requestUrl, type TFile } from "obsidian";
+import { type Editor, MarkdownView, type Menu, Notice, Platform, Plugin, requestUrl, type TFile } from "obsidian";
 import { analyzeNoteForVisuals, rerankCandidatesWithVision } from "./ai";
 import { renderVisualGalleryBlock } from "./gallery";
 import { findCandidatesForSuggestion, rankCandidatesLocally } from "./image-search";
@@ -10,13 +10,16 @@ import {
 } from "./inserter";
 import { discoverSharedApiKeys, mergeKeysWithShared } from "./key-importer";
 import { VisualPreviewModal } from "./modal";
+import { cleanSelectionQuery, FloatingVisualPill, type PillAnchorRect } from "./selection-pill";
 import { VisualNoteIllustratorSettingTab } from "./settings";
+import { VISUAL_SIDEBAR_VIEW_TYPE, VisualGoogleSidebarView } from "./sidebar-view";
 import {
   DEFAULT_KEYS,
   DEFAULT_SETTINGS,
   type DeviceApiKeys,
   type GallerySlide,
   type HttpRequestFn,
+  type ImageCandidate,
   type PlannedVisualItem,
   type VisualPluginSettings,
 } from "./types";
@@ -27,6 +30,10 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
   settings: VisualPluginSettings = { ...DEFAULT_SETTINGS };
   keys: DeviceApiKeys = { ...DEFAULT_KEYS };
   private isRunning = false;
+  private pill: FloatingVisualPill | null = null;
+  private pillTimer: number | null = null;
+  private lastSelection: { text: string; file: TFile | null; anchor?: PillAnchorRect } | null = null;
+  private lastMarkdownFile: TFile | null = null;
 
   private readonly http: HttpRequestFn = async ({ url, method = "GET", headers, body }) => {
     const res = await requestUrl({
@@ -78,7 +85,264 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
       renderVisualGalleryBlock(this.app, source, el, ctx, this.settings.imageWidthPx);
     });
 
+    this.registerView(VISUAL_SIDEBAR_VIEW_TYPE, (leaf) =>
+      new VisualGoogleSidebarView(leaf, {
+        getSettings: () => this.settings,
+        getEffectiveKeys: () => this.getEffectiveKeys(),
+        http: this.http,
+        onInsertCandidate: async (candidate, query) => {
+          await this.insertQuickSidebarCandidate(candidate, query);
+        },
+      })
+    );
+
+    this.addCommand({
+      id: "open-google-images-sidebar",
+      name: "Open Google Images Sidebar (for selection)",
+      callback: () => {
+        const sel = this.captureSelection()?.text;
+        const query = sel ? cleanSelectionQuery(sel, this.settings.quickSearchSuffix) : "";
+        void this.openSidebarWithQuery(query);
+      },
+    });
+
+    this.pill = new FloatingVisualPill(() => {
+      const captured = this.captureSelection() ?? this.lastSelection;
+      if (captured?.text) {
+        this.lastSelection = captured;
+        const query = cleanSelectionQuery(captured.text, this.settings.quickSearchSuffix);
+        void this.openSidebarWithQuery(query);
+      }
+    });
+
+    this.registerEvent(
+      this.app.workspace.on("editor-menu", (menu: Menu, editor: Editor) => {
+        const sel = editor.getSelection().trim();
+        if (!sel) return;
+        menu.addItem((item) => {
+          item
+            .setTitle("Search Images in Sidebar")
+            .setIcon("image")
+            .onClick(() => {
+              const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+              this.lastSelection = { text: sel, file: view?.file ?? this.lastMarkdownFile };
+              const query = cleanSelectionQuery(sel, this.settings.quickSearchSuffix);
+              void this.openSidebarWithQuery(query);
+            });
+        });
+      })
+    );
+
+    const scheduleCheck = () => this.schedulePillCheck();
+    this.registerDomEvent(document, "mouseup", (e: MouseEvent) => {
+      if (this.pill?.containsTarget(e.target)) return;
+      if ((e.target as HTMLElement | null)?.closest(".vni-sidebar-root, .plato-popover")) return;
+      scheduleCheck();
+    });
+    this.registerDomEvent(
+      document,
+      "touchend",
+      (e: TouchEvent) => {
+        if (this.pill?.containsTarget(e.target)) return;
+        if ((e.target as HTMLElement | null)?.closest(".vni-sidebar-root, .plato-popover")) return;
+        scheduleCheck();
+      },
+      { passive: true }
+    );
+    this.registerDomEvent(document, "keyup", (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement | null)?.closest(".vni-sidebar-root, .plato-popover")) return;
+      if (e.shiftKey || e.key === "Shift") {
+        scheduleCheck();
+      } else if (e.key === "Escape") {
+        this.hidePill();
+      }
+    });
+    this.registerDomEvent(document, "selectionchange", () => {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed || !sel.toString().trim()) {
+        window.setTimeout(() => {
+          if (!this.captureSelection()) this.hidePill();
+        }, 60);
+        return;
+      }
+      if (this.isTouchDevice()) {
+        scheduleCheck();
+      }
+    });
+    this.registerDomEvent(
+      document,
+      "scroll",
+      () => {
+        if (this.pill?.isVisible()) this.hidePill();
+      },
+      true
+    );
+    this.registerEvent(
+      this.app.workspace.on("active-leaf-change", (leaf) => {
+        this.hidePill();
+        if (leaf?.view instanceof MarkdownView && leaf.view.file) {
+          this.lastMarkdownFile = leaf.view.file;
+        }
+      })
+    );
+
+    const activeMd = this.app.workspace.getActiveViewOfType(MarkdownView);
+    if (activeMd?.file) {
+      this.lastMarkdownFile = activeMd.file;
+    }
+
     this.addSettingTab(new VisualNoteIllustratorSettingTab(this.app, this));
+  }
+
+  onunload(): void {
+    if (this.pillTimer !== null) {
+      window.clearTimeout(this.pillTimer);
+      this.pillTimer = null;
+    }
+    this.pill?.destroy();
+    this.pill = null;
+  }
+
+  private isTouchDevice(): boolean {
+    return Platform.isMobile || Boolean(window.matchMedia?.("(pointer: coarse)")?.matches);
+  }
+
+  private hidePill(): void {
+    if (this.pillTimer !== null) {
+      window.clearTimeout(this.pillTimer);
+      this.pillTimer = null;
+    }
+    this.pill?.hide();
+  }
+
+  private schedulePillCheck(): void {
+    if (!this.settings.enableSelectionPill) {
+      this.hidePill();
+      return;
+    }
+    if (this.pillTimer !== null) {
+      window.clearTimeout(this.pillTimer);
+    }
+    // Slight delay lets PlatoReader's Explain pill position first so we sit cleanly beside it
+    const delay = this.isTouchDevice() ? 380 : 120;
+    this.pillTimer = window.setTimeout(() => {
+      this.pillTimer = null;
+      const captured = this.captureSelection();
+      if (captured?.anchor && captured.text.length >= 2) {
+        this.lastSelection = captured;
+        this.pill?.show(captured.anchor, this.isTouchDevice());
+      } else {
+        this.hidePill();
+      }
+    }, delay);
+  }
+
+  private captureSelection(): { text: string; file: TFile | null; anchor?: PillAnchorRect } | null {
+    const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+    if (!view || !view.file) return null;
+
+    const domSel = window.getSelection();
+    if (domSel?.anchorNode) {
+      const el =
+        domSel.anchorNode instanceof Element ? domSel.anchorNode : domSel.anchorNode.parentElement;
+      if (el?.closest(".vni-sidebar-root, .vni-floating-pill, .plato-popover, .plato-sidebar-root")) {
+        return null;
+      }
+    }
+
+    this.lastMarkdownFile = view.file;
+    let text = "";
+    if (view.getMode() === "source") {
+      text = view.editor.getSelection().trim();
+    } else if (domSel && !domSel.isCollapsed) {
+      text = domSel.toString().trim();
+    }
+    if (!text) return null;
+
+    let anchor: PillAnchorRect | undefined;
+    if (domSel && domSel.rangeCount > 0 && !domSel.isCollapsed) {
+      const rect = domSel.getRangeAt(0).getBoundingClientRect();
+      if (rect.width > 0 || rect.height > 0) {
+        anchor = { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
+      }
+    }
+    if (!anchor) {
+      const viewRect = view.contentEl.getBoundingClientRect();
+      anchor = {
+        left: viewRect.left + viewRect.width / 2 - 40,
+        right: viewRect.left + viewRect.width / 2 + 40,
+        top: viewRect.top + 80,
+        bottom: viewRect.top + 104,
+      };
+    }
+
+    return { text, file: view.file, anchor };
+  }
+
+  async openSidebarWithQuery(query: string): Promise<void> {
+    const { workspace } = this.app;
+    let leaf = workspace.getLeavesOfType(VISUAL_SIDEBAR_VIEW_TYPE)[0];
+    if (!leaf) {
+      const rightLeaf = workspace.getRightLeaf(false);
+      leaf = rightLeaf ?? workspace.getLeaf("split");
+      await leaf.setViewState({ type: VISUAL_SIDEBAR_VIEW_TYPE, active: true });
+    }
+    workspace.revealLeaf(leaf);
+    if (leaf.view instanceof VisualGoogleSidebarView && query.trim()) {
+      leaf.view.searchQuery(query.trim());
+    }
+  }
+
+  private async insertQuickSidebarCandidate(
+    candidate: ImageCandidate,
+    query: string
+  ): Promise<void> {
+    const targetFile =
+      this.lastSelection?.file ??
+      this.app.workspace.getActiveViewOfType(MarkdownView)?.file ??
+      this.lastMarkdownFile;
+    if (!targetFile) {
+      new Notice("Open a Markdown note first to insert the image.");
+      return;
+    }
+
+    const useUrlOnly = this.settings.imageEmbedMode === "url";
+    let vaultImagePath: string | undefined;
+    let imageUrl: string | undefined;
+
+    if (useUrlOnly) {
+      imageUrl = candidate.url || candidate.thumbnailUrl;
+    } else {
+      const noteSlug = slugifyFilename(targetFile.basename);
+      const targetFolder = `${this.settings.attachmentsFolder}/${noteSlug}`;
+      await this.ensureFolder(targetFolder);
+      const downloaded = await this.downloadImage(candidate.url, candidate.thumbnailUrl);
+      const ext = inferExtensionFromUrlOrMime(candidate.url, candidate.mime);
+      const slug = slugifyFilename(query);
+      vaultImagePath = await this.uniquePath(`${targetFolder}/${slug}.${ext}`);
+      await this.app.vault.adapter.writeBinary(vaultImagePath, downloaded);
+    }
+
+    const anchorText = this.lastSelection?.text;
+    await this.app.vault.process(targetFile, (current) => {
+      const res = insertVisualsIntoMarkdown(current, [
+        {
+          concept: query,
+          anchorSnippet: anchorText,
+          imageUrl,
+          vaultImagePath,
+          widthPx: this.settings.imageWidthPx,
+          caption: candidate.title || query,
+          captionPrefix: this.settings.captionPrefix,
+          includeCaptions: this.settings.includeCaptions,
+          sourcePageUrl: candidate.sourcePageUrl,
+          includeSourceLinks: this.settings.includeSourceLinks,
+        },
+      ]);
+      return res.content;
+    });
+
+    new Notice(`Inserted image into "${targetFile.basename}".`);
   }
 
   async loadSettings(): Promise<void> {

@@ -5,6 +5,7 @@ import {
   insertVisualsIntoMarkdown,
   slugifyFilename,
 } from "../src/inserter.ts";
+import { cleanSelectionQuery } from "../src/selection-pill.ts";
 
 describe("inserter", () => {
   it("inserts sized embeds with captions below matching headings and snippets", () => {
@@ -232,6 +233,17 @@ describe("inserter", () => {
     const second = insertVisualsIntoMarkdown(res.content, [op]);
     assert.equal(second.insertedCount, 0);
     assert.equal(second.content, res.content);
+  });
+
+  it("cleans markdown syntax and appends suffix word for quick Google Images queries", () => {
+    assert.equal(
+      cleanSelectionQuery("### **Basic Structure Doctrine** (1973)", "visual"),
+      "Basic Structure Doctrine (1973) visual"
+    );
+    assert.equal(
+      cleanSelectionQuery("- [Federalism Diagram](https://a.b) visual chart", "visual"),
+      "Federalism Diagram visual chart"
+    );
   });
 
   it("slugifies filenames and infers extensions cleanly", () => {
