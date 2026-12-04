@@ -31,10 +31,8 @@ export class FloatingVisualPill {
   private readonly onTrigger: () => void;
   private visible = false;
   private lastTouchActivateAt = 0;
-  private lastRect: PillAnchorRect | null = null;
-  private lastTouchMode = false;
+  private redockTimer: number | null = null;
   private dockedPlatoEl: HTMLElement | null = null;
-  private observer: MutationObserver | null = null;
 
   constructor(onTrigger: () => void) {
     this.onTrigger = onTrigger;
@@ -84,19 +82,6 @@ export class FloatingVisualPill {
 
     this.el.appendChild(this.button);
     document.body.appendChild(this.el);
-
-    // Re-dock cleanly whenever PlatoReader's Explain pill appears/hides around the same selection
-    this.observer = new MutationObserver(() => {
-      if (this.visible && this.lastRect) {
-        this.positionRelativeToAnchor(this.lastRect, this.lastTouchMode);
-      }
-    });
-    this.observer.observe(document.body, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ["class"],
-    });
   }
 
   containsTarget(target: EventTarget | null): boolean {
@@ -105,6 +90,13 @@ export class FloatingVisualPill {
 
   isVisible(): boolean {
     return this.visible;
+  }
+
+  private clearRedockTimer(): void {
+    if (this.redockTimer !== null) {
+      window.clearTimeout(this.redockTimer);
+      this.redockTimer = null;
+    }
   }
 
   private clearDockedStyling(): void {
@@ -165,24 +157,29 @@ export class FloatingVisualPill {
   }
 
   show(rect: PillAnchorRect, isTouchDevice = false): void {
-    this.lastRect = rect;
-    this.lastTouchMode = isTouchDevice;
+    this.clearRedockTimer();
     this.positionRelativeToAnchor(rect, isTouchDevice);
     this.el.classList.add("is-visible");
     this.visible = true;
+
+    // One-shot follow-up align in case PlatoReader mounts slightly after us
+    this.redockTimer = window.setTimeout(() => {
+      this.redockTimer = null;
+      if (this.visible) {
+        this.positionRelativeToAnchor(rect, isTouchDevice);
+      }
+    }, 120);
   }
 
   hide(): void {
+    this.clearRedockTimer();
     this.clearDockedStyling();
-    this.lastRect = null;
     if (!this.visible) return;
     this.visible = false;
     this.el.classList.remove("is-visible");
   }
 
   destroy(): void {
-    this.observer?.disconnect();
-    this.observer = null;
     this.hide();
     this.el.remove();
   }

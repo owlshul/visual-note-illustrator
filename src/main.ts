@@ -100,6 +100,15 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
       })
     );
 
+    this.addRibbonIcon("search", "Google Images Visual Sidebar", () => {
+      const sel = this.captureSelection()?.text;
+      if (sel) {
+        void this.openSidebarForSelection(sel);
+      } else {
+        void this.getOrOpenSidebarView();
+      }
+    });
+
     this.addCommand({
       id: "open-google-images-sidebar",
       name: "Open Google Images Sidebar (for selection)",
