@@ -58,6 +58,20 @@ export class VisualNoteIllustratorSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
+      .setName("Extra Vision re-ranking (uses more API calls)")
+      .setDesc(
+        "Off by default for speed & 5x lower API usage (1 call per note). Turn on only if you want AI to inspect every thumbnail."
+      )
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.settings.enableVisionVerification)
+          .onChange(async (val) => {
+            this.plugin.settings.enableVisionVerification = val;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
       .setName("AI provider")
       .setDesc("Analyzes your note to pick key concepts, search queries, and captions (falls back automatically if busy).")
       .addDropdown((drop) =>

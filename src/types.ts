@@ -3,6 +3,7 @@ export type AiProvider = "gemini" | "openrouter" | "groq" | "openai";
 export interface VisualPluginSettings {
   aiProvider: AiProvider;
   useSharedAppKeys: boolean;
+  enableVisionVerification: boolean;
   geminiModel: string;
   groqModel: string;
   openrouterModel: string;
@@ -25,6 +26,7 @@ export interface VisualPluginSettings {
 export const DEFAULT_SETTINGS: VisualPluginSettings = {
   aiProvider: "gemini",
   useSharedAppKeys: true,
+  enableVisionVerification: false,
   geminiModel: "gemini-2.5-flash",
   groqModel: "llama-3.3-70b-versatile",
   openrouterModel: "openrouter/free",

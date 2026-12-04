@@ -1,6 +1,6 @@
 import { MarkdownView, Notice, Plugin, requestUrl, type TFile } from "obsidian";
 import { analyzeNoteForVisuals, rerankCandidatesWithVision } from "./ai";
-import { findCandidatesForSuggestion } from "./image-search";
+import { findCandidatesForSuggestion, rankCandidatesLocally } from "./image-search";
 import {
   inferExtensionFromUrlOrMime,
   insertVisualsIntoMarkdown,
@@ -161,11 +161,10 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
       );
 
       loadingNotice.setMessage(
-        `Finding and verifying best visuals for ${suggestions.length} concept(s)...`
+        `Searching images for ${suggestions.length} concept(s)...`
       );
 
-      // Search image candidates in parallel, then run Vision verification sequentially
-      // so we avoid rate-limit bursts and prevent picking duplicate images across concepts.
+      // Search image candidates in parallel (1 single AI call total unless optional Vision check is enabled)
       const rawBatches = await Promise.all(
         suggestions.map((suggestion) =>
           findCandidatesForSuggestion(suggestion, this.settings, effectiveKeys, this.http)
@@ -176,27 +175,37 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
       const usedUrls = new Set<string>();
       for (let i = 0; i < suggestions.length; i++) {
         const suggestion = suggestions[i];
-        const ranked = await rerankCandidatesWithVision(
-          file.basename,
-          suggestion,
-          rawBatches[i],
-          this.settings,
-          effectiveKeys,
-          this.http,
-          usedUrls
-        );
-        if (ranked.accepted && ranked.candidates[0]) {
-          usedUrls.add(ranked.candidates[0].url.split("?")[0]);
+        let candidates = rankCandidatesLocally(suggestion, rawBatches[i], usedUrls);
+        let caption = suggestion.caption;
+        let relevanceNote: string | undefined = suggestion.academicRelevance || undefined;
+
+        if (this.settings.enableVisionVerification && candidates.length > 0) {
+          const ranked = await rerankCandidatesWithVision(
+            file.basename,
+            suggestion,
+            candidates,
+            this.settings,
+            effectiveKeys,
+            this.http,
+            usedUrls
+          );
+          candidates = ranked.candidates;
+          if (ranked.improvedCaption) caption = ranked.improvedCaption;
+          if (ranked.relevanceNote) relevanceNote = ranked.relevanceNote;
         }
+
+        if (candidates[0]) {
+          usedUrls.add(candidates[0].url.split("?")[0]);
+        }
+
         plannedItems.push({
           suggestion,
-          candidates: ranked.candidates,
+          candidates,
           selectedIndex: 0,
-          enabled: ranked.accepted && ranked.candidates.length > 0,
-          caption: ranked.improvedCaption ?? suggestion.caption,
+          enabled: candidates.length > 0,
+          caption,
           widthPx: this.settings.imageWidthPx,
-          relevanceNote: ranked.relevanceNote,
-          evaluationScore: ranked.scoreBreakdown,
+          relevanceNote,
         });
       }
 

@@ -46,30 +46,19 @@ export class VisualPreviewModal extends Modal {
     contentEl.addClass("vni-modal");
 
     contentEl.createEl("h2", { text: "Visual Note Illustrator" });
-    const accepted = this.items.filter((it) => it.enabled && it.candidates.length > 0);
-    const skipped = this.items.filter((it) => !it.enabled || it.candidates.length === 0);
+    const withImages = this.items.filter((it) => it.candidates.length > 0);
 
     contentEl.createEl("p", {
       text:
-        accepted.length > 0
-          ? `${accepted.length} verified visual(s) ready. Tap Download & Insert Selected.`
-          : "No high-confidence images matched automatically. Try custom search below.",
+        withImages.length > 0
+          ? `${withImages.length} visual(s) ready. Uncheck any you don't want and tap Download & Insert Selected.`
+          : "No images found for these concepts. Try a custom query below.",
       cls: "vni-subtitle",
     });
 
     const listEl = contentEl.createDiv({ cls: "vni-card-list" });
-    for (const item of accepted) {
+    for (const item of this.items) {
       this.renderCard(listEl, item);
-    }
-
-    if (skipped.length > 0) {
-      const details = listEl.createEl("details", { cls: "vni-skipped-group" });
-      details.createEl("summary", {
-        text: `Skipped ${skipped.length} low-relevance concept(s) — tap to review`,
-      });
-      for (const item of skipped) {
-        this.renderCard(details, item);
-      }
     }
 
     const footer = contentEl.createDiv({ cls: "vni-footer" });
@@ -133,12 +122,6 @@ export class VisualPreviewModal extends Modal {
         cls: "vni-cat-badge",
       });
     }
-    if (item.evaluationScore && item.evaluationScore.total > 0) {
-      badgesWrap.createEl("span", {
-        text: `${item.evaluationScore.total}/100`,
-        cls: "vni-score-badge",
-      });
-    }
 
     const anchorText =
       item.suggestion.anchorHeading
@@ -147,15 +130,6 @@ export class VisualPreviewModal extends Modal {
         ? `Near: "${item.suggestion.anchorSnippet.slice(0, 48)}..."`
         : "End of note";
     card.createDiv({ text: anchorText, cls: "vni-anchor-hint" });
-
-    if (item.relevanceNote) {
-      card.createDiv({
-        text: item.enabled
-          ? `Evaluator: ${item.relevanceNote}`
-          : `Skipped: ${item.relevanceNote}`,
-        cls: item.enabled ? "vni-relevance-note" : "vni-relevance-warn",
-      });
-    }
 
     // Preview + controls container
     const bodyRow = card.createDiv({ cls: "vni-card-body" });

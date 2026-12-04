@@ -793,6 +793,69 @@ export async function searchSearxngImages(
   }
 }
 
+const TRUSTED_EDU_HINTS = [
+  "wikimedia",
+  "wikipedia",
+  "britannica",
+  ".edu",
+  ".gov",
+  ".ac.",
+  "archive.org",
+  "loc.gov",
+  "bl.uk",
+  "si.edu",
+  "prsindia",
+  "drishtiias",
+  "pwonlyias",
+  "clearias",
+  "insightsonindia",
+];
+
+/**
+ * Fast, zero-API candidate sorter that puts relevant, clean, high-resolution,
+ * non-duplicate candidates first without burning extra AI calls.
+ */
+export function rankCandidatesLocally(
+  suggestion: VisualConceptSuggestion,
+  rawCandidates: ImageCandidate[],
+  excludeUrls: Set<string> = new Set()
+): ImageCandidate[] {
+  const unique = rawCandidates.filter(
+    (c) => !excludeUrls.has(c.url.split("?")[0])
+  );
+  if (unique.length <= 1) return unique;
+
+  const keywords = `${suggestion.concept} ${suggestion.primarySearchQuery}`
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length >= 3);
+
+  const scoreCandidate = (cand: ImageCandidate): number => {
+    let score = 0;
+    const hay = `${cand.title} ${cand.description ?? ""} ${cand.url}`.toLowerCase();
+
+    for (const kw of keywords) {
+      if (hay.includes(kw)) score += 6;
+    }
+    for (const hint of TRUSTED_EDU_HINTS) {
+      if (hay.includes(hint)) {
+        score += 10;
+        break;
+      }
+    }
+    if (cand.source === "DuckDuckGo" || cand.source === "Serper") score += 4;
+    if (cand.source === "Wikipedia") score += 4;
+    if (cand.width >= 400 && cand.width <= 2400) score += 4;
+    if (cand.width > 0 && cand.height > 0) {
+      const ratio = cand.width / cand.height;
+      if (ratio >= 0.5 && ratio <= 2.4) score += 3;
+    }
+    return score;
+  };
+
+  return [...unique].sort((a, b) => scoreCandidate(b) - scoreCandidate(a));
+}
+
 export async function findCandidatesForSuggestion(
   suggestion: VisualConceptSuggestion,
   settings: VisualPluginSettings,
