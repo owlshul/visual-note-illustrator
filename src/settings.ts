@@ -172,6 +172,18 @@ export class VisualNoteIllustratorSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
+      .setName("DuckDuckGo / Bing Web Images (Free, no key)")
+      .setDesc("Lightweight HTTP web image search (great for informal notes, charts, & contemporary visuals).")
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.settings.enableDuckDuckGo)
+          .onChange(async (val) => {
+            this.plugin.settings.enableDuckDuckGo = val;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
       .setName("Openverse Creative Commons (Free, no key)")
       .setDesc("Millions of open-licensed photos and museum images.")
       .addToggle((toggle) =>

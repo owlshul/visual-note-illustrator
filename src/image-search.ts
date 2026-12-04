@@ -58,6 +58,15 @@ const BLOCKED_PATTERNS = [
   /blue[_ -]pog/i,
   /^File:IN-[A-Z]{2}\./i,
   /\/IN-[A-Z]{2}\.svg/i,
+  /shutterstock\.com/i,
+  /gettyimages\./i,
+  /alamy\.com/i,
+  /istockphoto\.com/i,
+  /dreamstime\.com/i,
+  /123rf\.com/i,
+  /depositphotos\.com/i,
+  /vecteezy\.com/i,
+  /stock\.adobe\.com/i,
 ];
 
 function stripHtml(html: string): string {
@@ -567,6 +576,105 @@ export async function searchBraveImages(
   }
 }
 
+export async function searchDuckDuckGoImages(
+  query: string,
+  http: HttpRequestFn
+): Promise<ImageCandidate[]> {
+  try {
+    const tokenUrl =
+      "https://duckduckgo.com/?" +
+      new URLSearchParams({
+        q: query,
+        iax: "images",
+        ia: "images",
+      }).toString();
+
+    const step1 = await http({
+      url: tokenUrl,
+      method: "GET",
+      headers: {
+        "User-Agent": "Mozilla/5.0",
+        Accept: "text/html",
+      },
+    });
+    if (step1.status < 200 || step1.status >= 300 || !step1.text) return [];
+
+    const match = step1.text.match(/vqd=([0-9-]+)/);
+    if (!match?.[1]) return [];
+
+    const apiUrl =
+      "https://duckduckgo.com/i.js?" +
+      new URLSearchParams({
+        l: "us-en",
+        o: "json",
+        q: query,
+        vqd: match[1],
+        f: ",,,,,",
+        p: "1",
+      }).toString();
+
+    const step2 = await http({
+      url: apiUrl,
+      method: "GET",
+      headers: {
+        "User-Agent": "Mozilla/5.0",
+        Accept: "application/json",
+      },
+    });
+    if (step2.status < 200 || step2.status >= 300 || !step2.json) return [];
+
+    const items = (
+      step2.json as {
+        results?: Array<{
+          title?: string;
+          image?: string;
+          thumbnail?: string;
+          width?: number;
+          height?: number;
+          source?: string;
+          url?: string;
+        }>;
+      }
+    ).results;
+
+    if (!Array.isArray(items)) return [];
+
+    const results: ImageCandidate[] = [];
+    for (const item of items) {
+      if (results.length >= 6) break;
+      const imgUrl = item.image;
+      const title = item.title || query;
+      if (!imgUrl || !isAcceptableCandidate(imgUrl, title)) continue;
+      const w = item.width ?? 0;
+      const h = item.height ?? 0;
+      if (w > 0 && w < 240) continue;
+      if (h > 0 && h < 160) continue;
+
+      let domain = item.source || "";
+      if (item.url) {
+        try {
+          domain = new URL(item.url).hostname.replace(/^www\./, "");
+        } catch {
+          // Keep source label
+        }
+      }
+
+      results.push({
+        url: imgUrl,
+        thumbnailUrl: item.thumbnail || imgUrl,
+        title,
+        source: "DuckDuckGo",
+        width: w,
+        height: h,
+        description: domain ? `Source: ${domain}` : undefined,
+      });
+    }
+    return results;
+  } catch {
+    return [];
+  }
+}
+
 export async function searchSerperImages(
   query: string,
   serperApiKey: string,
@@ -727,6 +835,9 @@ export async function findCandidatesForSuggestion(
     }
     if (settings.enableWikimedia) {
       tasks.push(searchWikimediaCommons(query, http));
+    }
+    if (settings.enableDuckDuckGo) {
+      tasks.push(searchDuckDuckGoImages(query, http));
     }
 
     const batches = await Promise.all(tasks);

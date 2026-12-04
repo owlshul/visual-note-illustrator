@@ -1,6 +1,7 @@
 import { App, Modal, Notice } from "obsidian";
 import {
   searchBraveImages,
+  searchDuckDuckGoImages,
   searchOpenverse,
   searchSearxngImages,
   searchSerperImages,
@@ -304,6 +305,7 @@ export class VisualPreviewModal extends Modal {
     }
     if (this.settings.enableWikipedia) tasks.push(searchWikipediaImages(query, this.http));
     if (this.settings.enableWikimedia) tasks.push(searchWikimediaCommons(query, this.http));
+    if (this.settings.enableDuckDuckGo) tasks.push(searchDuckDuckGoImages(query, this.http));
     if (this.settings.enableOpenverse) tasks.push(searchOpenverse(query, this.http));
 
     const results = (await Promise.all(tasks)).flat();

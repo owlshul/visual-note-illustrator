@@ -14,6 +14,7 @@ export interface VisualPluginSettings {
   captionPrefix: string;
   enableWikipedia: boolean;
   enableWikimedia: boolean;
+  enableDuckDuckGo: boolean;
   enableOpenverse: boolean;
   enableSerper: boolean;
   enableSearxng: boolean;
@@ -35,6 +36,7 @@ export const DEFAULT_SETTINGS: VisualPluginSettings = {
   captionPrefix: "Figure:",
   enableWikipedia: true,
   enableWikimedia: true,
+  enableDuckDuckGo: true,
   enableOpenverse: true,
   enableSerper: true,
   enableSearxng: false,
@@ -99,6 +101,7 @@ export interface VisualConceptSuggestion {
 export type ImageSourceName =
   | "Wikipedia"
   | "Wikimedia"
+  | "DuckDuckGo"
   | "Openverse"
   | "Serper"
   | "SearXNG"
