@@ -11,7 +11,7 @@ export interface VisualInsertOperation {
 function normalizeForMatch(text: string): string {
   return text
     .toLowerCase()
-    .replace(/[*_`~#>\[\]]/g, "")
+    .replace(/[=*_`~#>\[\]]/g, "")
     .replace(/\s+/g, " ")
     .trim();
 }

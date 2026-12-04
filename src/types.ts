@@ -58,9 +58,17 @@ export interface VisualConceptSuggestion {
   /** Heading text (without #) or exact line snippet to place the image right below */
   anchorHeading?: string;
   anchorSnippet?: string;
+  /** Exact Wikipedia article title if applicable (e.g. "Magna Carta") */
+  wikipediaTitle?: string;
+  /** What the ideal image should depict (e.g. diagram, primary manuscript, painting) */
+  visualGoal: string;
+  /** What generic clutter to avoid (e.g. flags, logos, blank maps) */
+  avoid?: string;
   searchQueries: string[];
   caption: string;
   reason: string;
+  /** Surrounding excerpt from the note used for relevance judging */
+  contextExcerpt?: string;
 }
 
 export type ImageSourceName = "Wikipedia" | "Wikimedia" | "Openverse" | "Brave";
@@ -73,6 +81,7 @@ export interface ImageCandidate {
   width: number;
   height: number;
   mime?: string;
+  description?: string;
   attribution?: string;
 }
 
@@ -83,6 +92,7 @@ export interface PlannedVisualItem {
   enabled: boolean;
   caption: string;
   widthPx: number;
+  relevanceNote?: string;
 }
 
 export interface HttpResponseData {

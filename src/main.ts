@@ -1,5 +1,5 @@
 import { MarkdownView, Notice, Plugin, requestUrl, type TFile } from "obsidian";
-import { analyzeNoteForVisuals } from "./ai";
+import { analyzeNoteForVisuals, rerankCandidatesWithVision } from "./ai";
 import { findCandidatesForSuggestion } from "./image-search";
 import {
   inferExtensionFromUrlOrMime,
@@ -161,27 +161,42 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
       );
 
       loadingNotice.setMessage(
-        `Searching free images for ${suggestions.length} concept(s)...`
+        `Finding and verifying best visuals for ${suggestions.length} concept(s)...`
       );
 
-      const plannedItems: PlannedVisualItem[] = await Promise.all(
-        suggestions.map(async (suggestion) => {
-          const candidates = await findCandidatesForSuggestion(
+      // Search image candidates in parallel, then run Vision verification with concurrency 2
+      const rawBatches = await Promise.all(
+        suggestions.map((suggestion) =>
+          findCandidatesForSuggestion(suggestion, this.settings, effectiveKeys, this.http)
+        )
+      );
+
+      const plannedItems: PlannedVisualItem[] = new Array(suggestions.length);
+      let cursor = 0;
+      const runWorker = async () => {
+        while (cursor < suggestions.length) {
+          const idx = cursor++;
+          const suggestion = suggestions[idx];
+          const ranked = await rerankCandidatesWithVision(
+            file.basename,
             suggestion,
+            rawBatches[idx],
             this.settings,
             effectiveKeys,
             this.http
           );
-          return {
+          plannedItems[idx] = {
             suggestion,
-            candidates,
+            candidates: ranked.candidates,
             selectedIndex: 0,
-            enabled: candidates.length > 0,
-            caption: suggestion.caption,
+            enabled: ranked.accepted && ranked.candidates.length > 0,
+            caption: ranked.improvedCaption ?? suggestion.caption,
             widthPx: this.settings.imageWidthPx,
+            relevanceNote: ranked.relevanceNote,
           };
-        })
-      );
+        }
+      };
+      await Promise.all([runWorker(), runWorker()]);
 
       loadingNotice.hide();
 

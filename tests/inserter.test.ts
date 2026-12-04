@@ -70,6 +70,20 @@ describe("inserter", () => {
     assert.equal(res.content, md);
   });
 
+  it("matches Obsidian highlighted bold headings like ## ==**Heading**==", () => {
+    const md = "## ==**The Evolution of Constitutionalism**==\nIntro paragraph.\n";
+    const res = insertVisualsIntoMarkdown(md, [
+      {
+        anchorHeading: "The Evolution of Constitutionalism",
+        vaultImagePath: "attachments/visuals/const/01-magna-carta.jpg",
+        widthPx: 420,
+        includeCaptions: false,
+      },
+    ]);
+    assert.equal(res.insertedCount, 1);
+    assert.ok(res.content.includes("Intro paragraph.\n\n![[attachments/visuals/const/01-magna-carta.jpg|420]]"));
+  });
+
   it("slugifies filenames and infers extensions cleanly", () => {
     assert.equal(slugifyFilename("Treaty of Westphalia (1648)!"), "treaty-of-westphalia-1648");
     assert.equal(inferExtensionFromUrlOrMime("https://upload.wikimedia.org/a/b/Pic.PNG?width=800"), "png");

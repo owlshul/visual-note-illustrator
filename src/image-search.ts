@@ -7,10 +7,10 @@ import type {
 } from "./types";
 
 const WIKIMEDIA_HEADERS = {
-  "Api-User-Agent": "VisualNoteIllustrator/1.0 (Obsidian Plugin)",
+  "Api-User-Agent": "VisualNoteIllustrator/1.1 (Obsidian Plugin)",
 };
 
-const BLOCKED_FILENAME_PATTERNS = [
+const BLOCKED_PATTERNS = [
   /commons-logo/i,
   /wiki-?logo/i,
   /ambox/i,
@@ -19,23 +19,134 @@ const BLOCKED_FILENAME_PATTERNS = [
   /disambig/i,
   /portal-puzzle/i,
   /crystal_clear/i,
-  /symbol_.*svg/i,
   /edit-clear/i,
+  /flag[_ -]of/i,
+  /[_-]flag\.(svg|png|jpg)/i,
+  /coat[_ -]of[_ -]arms/i,
+  /seal[_ -]of/i,
+  /emblem[_ -]of/i,
+  /logo/i,
+  /signature/i,
+  /autograph/i,
+  /blank[_ -]?map/i,
+  /locator[_ -]?map/i,
+  /location[_ -]?map/i,
+  /orthographic[_ -]projection/i,
+  /wappen/i,
 ];
 
-function isAcceptableImageUrl(url: string, mime?: string): boolean {
+function stripHtml(html: string): string {
+  return html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function isAcceptableCandidate(url: string, title: string, mime?: string): boolean {
   if (!url || !/^https?:\/\//i.test(url)) return false;
-  for (const pat of BLOCKED_FILENAME_PATTERNS) {
-    if (pat.test(url)) return false;
+  for (const pat of BLOCKED_PATTERNS) {
+    if (pat.test(url) || pat.test(title)) return false;
   }
   const lower = url.split("?")[0].toLowerCase();
-  if (lower.endsWith(".tif") || lower.endsWith(".tiff") || lower.endsWith(".pdf") || lower.endsWith(".webm") || lower.endsWith(".ogg") || lower.endsWith(".ogv")) {
+  if (
+    lower.endsWith(".tif") ||
+    lower.endsWith(".tiff") ||
+    lower.endsWith(".pdf") ||
+    lower.endsWith(".webm") ||
+    lower.endsWith(".ogg") ||
+    lower.endsWith(".ogv")
+  ) {
     return false;
   }
   if (mime && !mime.startsWith("image/")) {
     return false;
   }
   return true;
+}
+
+/**
+ * Converts a Wikimedia thumbnail URL like .../900px-Foo.jpg to .../360px-Foo.jpg
+ * for lightweight multimodal inspection.
+ */
+export function resizeWikimediaThumb(url: string, targetWidth = 360): string {
+  return url.replace(/\/(\d+)px-([^/]+)$/, `/${targetWidth}px-$2`);
+}
+
+export async function lookupExactWikipediaTitle(
+  title: string,
+  http: HttpRequestFn
+): Promise<ImageCandidate | null> {
+  if (!title.trim()) return null;
+  const url =
+    "https://en.wikipedia.org/w/api.php?" +
+    new URLSearchParams({
+      action: "query",
+      format: "json",
+      origin: "*",
+      redirects: "1",
+      titles: title.trim(),
+      prop: "pageimages|extracts|pageprops",
+      exintro: "1",
+      explaintext: "1",
+      exchars: "280",
+      piprop: "thumbnail|original|name",
+      pithumbsize: "900",
+    }).toString();
+
+  try {
+    const res = await http({ url, method: "GET", headers: WIKIMEDIA_HEADERS });
+    if (res.status < 200 || res.status >= 300 || !res.json) return null;
+
+    const pagesObj = (
+      res.json as {
+        query?: {
+          pages?: Record<
+            string,
+            {
+              pageid?: number;
+              title?: string;
+              extract?: string;
+              thumbnail?: { source: string; width: number; height: number };
+              original?: { source: string; width: number; height: number };
+            }
+          >;
+        };
+      }
+    ).query?.pages;
+
+    if (!pagesObj) return null;
+    for (const p of Object.values(pagesObj)) {
+      if (!p.pageid || p.pageid < 0) continue;
+      const thumb = p.thumbnail;
+      const orig = p.original;
+      if (!thumb && !orig) continue;
+
+      const isSvg = orig?.source?.toLowerCase().endsWith(".svg");
+      const downloadUrl =
+        isSvg || (orig && orig.width > 1800)
+          ? thumb?.source ?? orig!.source
+          : orig?.source ?? thumb!.source;
+      const w = thumb?.width ?? orig?.width ?? 0;
+      const h = thumb?.height ?? orig?.height ?? 0;
+      if (w > 0 && w < 180) continue;
+      if (!isAcceptableCandidate(downloadUrl, p.title ?? title)) continue;
+
+      const fileLabel = (p as { pageimage?: string }).pageimage
+        ? `Image: ${(p as { pageimage?: string }).pageimage!.replace(/_/g, " ").replace(/\.[a-z0-9]+$/i, "")}`
+        : "";
+      const desc = [fileLabel, p.extract?.trim()].filter(Boolean).join(" — ");
+
+      return {
+        url: downloadUrl,
+        thumbnailUrl: thumb?.source ?? downloadUrl,
+        title: p.title ?? title,
+        source: "Wikipedia",
+        width: w,
+        height: h,
+        description: desc || undefined,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 export async function searchWikipediaImages(
@@ -51,7 +162,10 @@ export async function searchWikipediaImages(
       generator: "search",
       gsrsearch: query,
       gsrlimit: "5",
-      prop: "pageimages|info",
+      prop: "pageimages|extracts",
+      exintro: "1",
+      explaintext: "1",
+      exchars: "180",
       piprop: "thumbnail|original",
       pithumbsize: "900",
     }).toString();
@@ -68,6 +182,7 @@ export async function searchWikipediaImages(
             {
               title?: string;
               index?: number;
+              extract?: string;
               thumbnail?: { source: string; width: number; height: number };
               original?: { source: string; width: number; height: number };
             }
@@ -89,7 +204,6 @@ export async function searchWikipediaImages(
       if (!thumb && !orig) continue;
 
       const isSvg = orig?.source?.toLowerCase().endsWith(".svg");
-      // Prefer thumbnail URL for huge originals/SVGs so mobile downloads stay fast
       const downloadUrl =
         isSvg || (orig && orig.width > 1800)
           ? thumb?.source ?? orig!.source
@@ -98,7 +212,7 @@ export async function searchWikipediaImages(
       const w = thumb?.width ?? orig?.width ?? 0;
       const h = thumb?.height ?? orig?.height ?? 0;
       if (w > 0 && w < 180) continue;
-      if (!isAcceptableImageUrl(downloadUrl)) continue;
+      if (!isAcceptableCandidate(downloadUrl, p.title ?? query)) continue;
 
       results.push({
         url: downloadUrl,
@@ -107,6 +221,7 @@ export async function searchWikipediaImages(
         source: "Wikipedia",
         width: w,
         height: h,
+        description: p.extract?.trim(),
       });
     }
     return results;
@@ -128,9 +243,9 @@ export async function searchWikimediaCommons(
       generator: "search",
       gsrnamespace: "6",
       gsrsearch: `${query} filetype:bitmap|drawing`,
-      gsrlimit: "6",
+      gsrlimit: "8",
       prop: "imageinfo",
-      iiprop: "url|size|mime",
+      iiprop: "url|size|mime|extmetadata",
       iiurlwidth: "900",
     }).toString();
 
@@ -154,6 +269,10 @@ export async function searchWikimediaCommons(
                 thumbwidth?: number;
                 thumbheight?: number;
                 mime?: string;
+                extmetadata?: {
+                  ImageDescription?: { value?: string };
+                  ObjectName?: { value?: string };
+                };
               }>;
             }
           >;
@@ -170,19 +289,24 @@ export async function searchWikimediaCommons(
     for (const p of pages) {
       const info = p.imageinfo?.[0];
       if (!info) continue;
-      const useThumb =
-        info.mime === "image/svg+xml" || info.width > 1600;
+      const useThumb = info.mime === "image/svg+xml" || info.width > 1600;
       const downloadUrl = useThumb && info.thumburl ? info.thumburl : info.url;
       const w = info.thumbwidth ?? info.width;
       const h = info.thumbheight ?? info.height;
 
       if (w < 220 || h < 150) continue;
-      if (!isAcceptableImageUrl(downloadUrl, info.mime)) continue;
 
       const cleanTitle = (p.title ?? query)
         .replace(/^File:/i, "")
         .replace(/\.[a-z0-9]+$/i, "")
         .replace(/_/g, " ");
+
+      if (!isAcceptableCandidate(downloadUrl, cleanTitle, info.mime)) continue;
+
+      const rawDesc =
+        info.extmetadata?.ImageDescription?.value ||
+        info.extmetadata?.ObjectName?.value ||
+        "";
 
       results.push({
         url: downloadUrl,
@@ -192,6 +316,7 @@ export async function searchWikimediaCommons(
         width: w,
         height: h,
         mime: info.mime,
+        description: rawDesc ? stripHtml(rawDesc).slice(0, 220) : undefined,
       });
     }
     return results;
@@ -237,7 +362,8 @@ export async function searchOpenverse(
 
     const results: ImageCandidate[] = [];
     for (const item of items) {
-      if (!isAcceptableImageUrl(item.url)) continue;
+      const title = item.title || query;
+      if (!isAcceptableCandidate(item.url, title)) continue;
       const w = item.width ?? 0;
       const h = item.height ?? 0;
       if (w > 0 && w < 220) continue;
@@ -245,7 +371,7 @@ export async function searchOpenverse(
       results.push({
         url: item.url,
         thumbnailUrl: item.thumbnail || item.url,
-        title: item.title || query,
+        title,
         source: "Openverse",
         width: w,
         height: h,
@@ -298,11 +424,12 @@ export async function searchBraveImages(
     const results: ImageCandidate[] = [];
     for (const item of items) {
       const imgUrl = item.properties?.url;
-      if (!imgUrl || !isAcceptableImageUrl(imgUrl)) continue;
+      const title = item.title || query;
+      if (!imgUrl || !isAcceptableCandidate(imgUrl, title)) continue;
       results.push({
         url: imgUrl,
         thumbnailUrl: item.thumbnail?.src || imgUrl,
-        title: item.title || query,
+        title,
         source: "Brave",
         width: item.properties?.width ?? 0,
         height: item.properties?.height ?? 0,
@@ -333,6 +460,13 @@ export async function findCandidatesForSuggestion(
     }
   };
 
+  // 1. Exact Wikipedia article lead image first if suggested
+  if (settings.enableWikipedia && suggestion.wikipediaTitle) {
+    const exact = await lookupExactWikipediaTitle(suggestion.wikipediaTitle, http);
+    if (exact) pushUnique([exact]);
+  }
+
+  // 2. Wikipedia + Wikimedia Commons (+ Brave if enabled) across search queries
   for (const query of suggestion.searchQueries) {
     const tasks: Array<Promise<ImageCandidate[]>> = [];
     if (settings.enableBrave && keys.braveApiKey.trim()) {
@@ -343,9 +477,6 @@ export async function findCandidatesForSuggestion(
     }
     if (settings.enableWikimedia) {
       tasks.push(searchWikimediaCommons(query, http));
-    }
-    if (settings.enableOpenverse) {
-      tasks.push(searchOpenverse(query, http));
     }
 
     const batches = await Promise.all(tasks);
@@ -358,5 +489,11 @@ export async function findCandidatesForSuggestion(
     }
   }
 
-  return collected.slice(0, 8);
+  // 3. Only fall back to Openverse if encyclopedic sources found fewer than 3 images
+  if (settings.enableOpenverse && collected.length < 3) {
+    const ov = await searchOpenverse(suggestion.searchQueries[0], http);
+    pushUnique(ov);
+  }
+
+  return collected.slice(0, 6);
 }

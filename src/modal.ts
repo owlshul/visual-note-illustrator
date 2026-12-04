@@ -82,7 +82,9 @@ export class VisualPreviewModal extends Modal {
   }
 
   private renderCard(parent: HTMLElement, item: PlannedVisualItem): void {
-    const card = parent.createDiv({ cls: "vni-card" });
+    const card = parent.createDiv({
+      cls: `vni-card${item.enabled ? "" : " vni-card-disabled"}`,
+    });
 
     // Header row: checkbox + concept + placement hint
     const topRow = card.createDiv({ cls: "vni-card-top" });
@@ -107,6 +109,15 @@ export class VisualPreviewModal extends Modal {
         ? `Near: "${item.suggestion.anchorSnippet.slice(0, 48)}..."`
         : "End of note";
     card.createDiv({ text: anchorText, cls: "vni-anchor-hint" });
+
+    if (item.relevanceNote) {
+      card.createDiv({
+        text: item.enabled
+          ? `Why this fits: ${item.relevanceNote}`
+          : `Auto-skipped (low relevance): ${item.relevanceNote}`,
+        cls: item.enabled ? "vni-relevance-note" : "vni-relevance-warn",
+      });
+    }
 
     // Preview + controls container
     const bodyRow = card.createDiv({ cls: "vni-card-body" });
@@ -144,6 +155,11 @@ export class VisualPreviewModal extends Modal {
           cls: "vni-dims",
         });
       }
+
+      previewBox.createDiv({
+        text: cand.description ? `${cand.title} — ${cand.description}` : cand.title,
+        cls: "vni-cand-title",
+      });
 
       const navRow = previewBox.createDiv({ cls: "vni-nav-row" });
       const prevBtn = navRow.createEl("button", { text: "◀" });
