@@ -7,6 +7,7 @@ import {
   slugifyFilename,
   type VisualInsertOperation,
 } from "./inserter";
+import { discoverSharedApiKeys, mergeKeysWithShared } from "./key-importer";
 import { VisualPreviewModal } from "./modal";
 import { VisualNoteIllustratorSettingTab } from "./settings";
 import {
@@ -121,6 +122,14 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
     window.localStorage.setItem(scopedKey, JSON.stringify(this.keys));
   }
 
+  private async getEffectiveKeys(): Promise<DeviceApiKeys> {
+    if (!this.settings.useSharedAppKeys) {
+      return this.keys;
+    }
+    const shared = await discoverSharedApiKeys(this.app);
+    return mergeKeysWithShared(this.keys, shared.keys);
+  }
+
   private async illustrateActiveNote(showPreviewModal: boolean): Promise<void> {
     if (this.isRunning) {
       new Notice("Visual Note Illustrator is already running...");
@@ -141,12 +150,13 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
     );
 
     try {
+      const effectiveKeys = await this.getEffectiveKeys();
       const content = await this.app.vault.read(file);
       const suggestions = await analyzeNoteForVisuals(
         file.basename,
         content,
         this.settings,
-        this.keys,
+        effectiveKeys,
         this.http
       );
 
@@ -159,7 +169,7 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
           const candidates = await findCandidatesForSuggestion(
             suggestion,
             this.settings,
-            this.keys,
+            effectiveKeys,
             this.http
           );
           return {
@@ -180,7 +190,7 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
           this.app,
           plannedItems,
           this.settings,
-          this.keys,
+          effectiveKeys,
           this.http,
           async (selected) => {
             await this.downloadAndInsert(file, selected);

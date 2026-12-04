@@ -1,10 +1,12 @@
-export type AiProvider = "gemini" | "groq" | "openrouter";
+export type AiProvider = "gemini" | "openrouter" | "groq" | "openai";
 
 export interface VisualPluginSettings {
   aiProvider: AiProvider;
+  useSharedAppKeys: boolean;
   geminiModel: string;
   groqModel: string;
   openrouterModel: string;
+  openaiModel: string;
   maxImagesPerNote: number;
   imageWidthPx: number;
   attachmentsFolder: string;
@@ -18,9 +20,11 @@ export interface VisualPluginSettings {
 
 export const DEFAULT_SETTINGS: VisualPluginSettings = {
   aiProvider: "gemini",
+  useSharedAppKeys: true,
   geminiModel: "gemini-2.5-flash",
   groqModel: "llama-3.3-70b-versatile",
   openrouterModel: "openrouter/free",
+  openaiModel: "gpt-4o-mini",
   maxImagesPerNote: 4,
   imageWidthPx: 420,
   attachmentsFolder: "attachments/visuals",
@@ -36,6 +40,7 @@ export interface DeviceApiKeys {
   geminiApiKey: string;
   groqApiKey: string;
   openrouterApiKey: string;
+  openaiApiKey: string;
   braveApiKey: string;
 }
 
@@ -43,6 +48,7 @@ export const DEFAULT_KEYS: DeviceApiKeys = {
   geminiApiKey: "",
   groqApiKey: "",
   openrouterApiKey: "",
+  openaiApiKey: "",
   braveApiKey: "",
 };
 

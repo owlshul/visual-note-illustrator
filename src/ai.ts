@@ -110,32 +110,17 @@ function normalizeSuggestions(rawItems: unknown[], maxImages: number): VisualCon
 export function getActiveApiKey(provider: AiProvider, keys: DeviceApiKeys): string {
   if (provider === "gemini") return keys.geminiApiKey.trim();
   if (provider === "groq") return keys.groqApiKey.trim();
+  if (provider === "openai") return keys.openaiApiKey.trim();
   return keys.openrouterApiKey.trim();
 }
 
-export async function analyzeNoteForVisuals(
-  noteTitle: string,
-  markdown: string,
+async function runProviderOnce(
+  provider: AiProvider,
+  apiKey: string,
+  prompt: string,
   settings: VisualPluginSettings,
-  keys: DeviceApiKeys,
   http: HttpRequestFn
-): Promise<VisualConceptSuggestion[]> {
-  const cleaned = stripFrontmatterAndImages(markdown);
-  if (cleaned.length < 40) {
-    throw new Error("This note is too short to analyze for visual suggestions.");
-  }
-
-  const provider = settings.aiProvider;
-  const apiKey = getActiveApiKey(provider, keys);
-  if (!apiKey) {
-    throw new Error(
-      `Missing API key for ${provider.toUpperCase()}. Add it in Visual Note Illustrator settings.`
-    );
-  }
-
-  const prompt = buildPrompt(noteTitle, cleaned, settings.maxImagesPerNote);
-  let rawText = "";
-
+): Promise<string> {
   if (provider === "gemini") {
     const preferred = settings.geminiModel.trim() || "gemini-2.5-flash";
     const candidates = Array.from(
@@ -165,8 +150,8 @@ export async function analyzeNoteForVisuals(
         const data = res.json as {
           candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
         };
-        rawText = data.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
-        break;
+        const text = data.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+        if (text) return text;
       }
 
       const errMsg =
@@ -177,54 +162,97 @@ export async function analyzeNoteForVisuals(
       }
     }
 
-    if (!rawText) {
-      throw new Error(lastError);
-    }
-  } else {
-    const isGroq = provider === "groq";
-    const url = isGroq
-      ? "https://api.groq.com/openai/v1/chat/completions"
-      : "https://openrouter.ai/api/v1/chat/completions";
-    const model = isGroq
-      ? settings.groqModel.trim() || "llama-3.3-70b-versatile"
-      : settings.openrouterModel.trim() || "openrouter/free";
-
-    const res = await http({
-      url,
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model,
-        temperature: 0.3,
-        messages: [
-          {
-            role: "system",
-            content:
-              "You extract visual study concepts from notes and respond strictly with a JSON array.",
-          },
-          { role: "user", content: prompt },
-        ],
-      }),
-    });
-
-    if (res.status < 200 || res.status >= 300) {
-      const errMsg = (res.json as { error?: { message?: string } })?.error?.message || res.text;
-      throw new Error(`${provider.toUpperCase()} API error (${res.status}): ${errMsg}`);
-    }
-
-    const data = res.json as {
-      choices?: Array<{ message?: { content?: string } }>;
-    };
-    rawText = data.choices?.[0]?.message?.content ?? "";
+    throw new Error(lastError);
   }
 
-  const parsed = extractJsonArray(rawText);
-  const suggestions = normalizeSuggestions(parsed, settings.maxImagesPerNote);
-  if (suggestions.length === 0) {
-    throw new Error("AI found no clear visual concepts to illustrate in this note.");
+  const endpointMap: Record<Exclude<AiProvider, "gemini">, { url: string; model: string }> = {
+    groq: {
+      url: "https://api.groq.com/openai/v1/chat/completions",
+      model: settings.groqModel.trim() || "llama-3.3-70b-versatile",
+    },
+    openrouter: {
+      url: "https://openrouter.ai/api/v1/chat/completions",
+      model: settings.openrouterModel.trim() || "openrouter/free",
+    },
+    openai: {
+      url: "https://api.openai.com/v1/chat/completions",
+      model: settings.openaiModel.trim() || "gpt-4o-mini",
+    },
+  };
+
+  const target = endpointMap[provider];
+  const res = await http({
+    url: target.url,
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model: target.model,
+      temperature: 0.3,
+      messages: [
+        {
+          role: "system",
+          content:
+            "You extract visual study concepts from notes and respond strictly with a JSON array.",
+        },
+        { role: "user", content: prompt },
+      ],
+    }),
+  });
+
+  if (res.status < 200 || res.status >= 300) {
+    const errMsg =
+      (res.json as { error?: { message?: string } })?.error?.message || res.text;
+    throw new Error(`${provider.toUpperCase()} API error (${res.status}): ${errMsg}`);
   }
-  return suggestions;
+
+  const data = res.json as {
+    choices?: Array<{ message?: { content?: string } }>;
+  };
+  return data.choices?.[0]?.message?.content ?? "";
+}
+
+export async function analyzeNoteForVisuals(
+  noteTitle: string,
+  markdown: string,
+  settings: VisualPluginSettings,
+  keys: DeviceApiKeys,
+  http: HttpRequestFn
+): Promise<VisualConceptSuggestion[]> {
+  const cleaned = stripFrontmatterAndImages(markdown);
+  if (cleaned.length < 40) {
+    throw new Error("This note is too short to analyze for visual suggestions.");
+  }
+
+  const prompt = buildPrompt(noteTitle, cleaned, settings.maxImagesPerNote);
+
+  // Try selected provider first, then fall back to any other provider that has a configured key
+  const order: AiProvider[] = Array.from(
+    new Set<AiProvider>([settings.aiProvider, "gemini", "openrouter", "groq", "openai"])
+  ).filter((p) => getActiveApiKey(p, keys).length > 0);
+
+  if (order.length === 0) {
+    throw new Error(
+      "No AI API key found. Add a Gemini/OpenRouter/Groq key in Visual Note Illustrator settings or configure Plato Reader."
+    );
+  }
+
+  let lastError: Error | null = null;
+  for (const provider of order) {
+    try {
+      const apiKey = getActiveApiKey(provider, keys);
+      const rawText = await runProviderOnce(provider, apiKey, prompt, settings, http);
+      const parsed = extractJsonArray(rawText);
+      const suggestions = normalizeSuggestions(parsed, settings.maxImagesPerNote);
+      if (suggestions.length > 0) {
+        return suggestions;
+      }
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+    }
+  }
+
+  throw lastError ?? new Error("AI found no clear visual concepts to illustrate in this note.");
 }

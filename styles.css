@@ -2,6 +2,15 @@
   max-width: 760px;
 }
 
+.vni-shared-banner {
+  padding: 8px 12px;
+  border-radius: 6px;
+  background-color: var(--background-secondary);
+  border-left: 3px solid var(--interactive-accent);
+  font-size: var(--font-ui-small);
+  margin-bottom: 14px;
+}
+
 .vni-subtitle {
   color: var(--text-muted);
   margin-top: -6px;

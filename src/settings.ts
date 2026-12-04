@@ -1,4 +1,5 @@
 import { App, PluginSettingTab, Setting } from "obsidian";
+import { discoverSharedApiKeys, mergeKeysWithShared } from "./key-importer";
 import type VisualNoteIllustratorPlugin from "./main";
 import type { AiProvider } from "./types";
 
@@ -16,16 +17,55 @@ export class VisualNoteIllustratorSettingTab extends PluginSettingTab {
 
     containerEl.createEl("h2", { text: "Visual Note Illustrator" });
 
+    const sharedBanner = containerEl.createDiv({ cls: "vni-shared-banner" });
+    sharedBanner.setText("Checking shared keys from Plato Reader & local apps...");
+    void discoverSharedApiKeys(this.app).then((shared) => {
+      const merged = mergeKeysWithShared(this.plugin.keys, shared.keys);
+      const activeProviders = [
+        merged.geminiApiKey ? "Gemini" : null,
+        merged.openrouterApiKey ? "OpenRouter" : null,
+        merged.groqApiKey ? "Groq" : null,
+        merged.openaiApiKey ? "OpenAI" : null,
+      ].filter(Boolean);
+      if (shared.sources.length > 0 && activeProviders.length > 0) {
+        sharedBanner.setText(
+          `Shared keys active from ${shared.sources.join(", ")}: ${activeProviders.join(", ")}`
+        );
+      } else if (activeProviders.length > 0) {
+        sharedBanner.setText(`Configured keys: ${activeProviders.join(", ")}`);
+      } else {
+        sharedBanner.setText(
+          "No shared keys detected yet. Paste a Gemini/OpenRouter/Groq key below or configure Plato Reader."
+        );
+      }
+    });
+
     containerEl.createEl("h3", { text: "AI Brain" });
 
     new Setting(containerEl)
+      .setName("Use API keys from Plato Reader / other installed apps")
+      .setDesc(
+        "Automatically reuses keys from Plato Reader (Mac & iPad) and desktop config when left blank below."
+      )
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.settings.useSharedAppKeys)
+          .onChange(async (val) => {
+            this.plugin.settings.useSharedAppKeys = val;
+            await this.plugin.saveSettings();
+            this.display();
+          })
+      );
+
+    new Setting(containerEl)
       .setName("AI provider")
-      .setDesc("Analyzes your note to pick key concepts, search queries, and captions.")
+      .setDesc("Analyzes your note to pick key concepts, search queries, and captions (falls back automatically if busy).")
       .addDropdown((drop) =>
         drop
           .addOption("gemini", "Google Gemini (Recommended)")
           .addOption("openrouter", "OpenRouter (Free models available)")
           .addOption("groq", "Groq")
+          .addOption("openai", "OpenAI")
           .setValue(this.plugin.settings.aiProvider)
           .onChange(async (value) => {
             this.plugin.settings.aiProvider = value as AiProvider;
@@ -34,13 +74,13 @@ export class VisualNoteIllustratorSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName("Gemini API key")
-      .setDesc("Stored only on this device (never synced to GitHub).")
+      .setName("Gemini API key (optional override)")
+      .setDesc("Leave blank to reuse Plato Reader's key automatically.")
       .addText((text) => {
         text.inputEl.type = "password";
         text.inputEl.autocomplete = "off";
         text
-          .setPlaceholder("AIza... or AQ...")
+          .setPlaceholder("Using shared key if configured")
           .setValue(this.plugin.keys.geminiApiKey)
           .onChange(async (val) => {
             this.plugin.keys.geminiApiKey = val.trim();
@@ -61,13 +101,28 @@ export class VisualNoteIllustratorSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName("Groq API key")
-      .setDesc("Stored only on this device (never synced to GitHub).")
+      .setName("OpenRouter API key (optional override)")
+      .setDesc("Leave blank to reuse Plato Reader's key automatically.")
       .addText((text) => {
         text.inputEl.type = "password";
         text.inputEl.autocomplete = "off";
         text
-          .setPlaceholder("gsk_...")
+          .setPlaceholder("Using shared key if configured")
+          .setValue(this.plugin.keys.openrouterApiKey)
+          .onChange(async (val) => {
+            this.plugin.keys.openrouterApiKey = val.trim();
+            this.plugin.saveKeys();
+          });
+      });
+
+    new Setting(containerEl)
+      .setName("Groq API key (optional override)")
+      .setDesc("Leave blank to reuse Plato Reader's key automatically.")
+      .addText((text) => {
+        text.inputEl.type = "password";
+        text.inputEl.autocomplete = "off";
+        text
+          .setPlaceholder("Using shared key if configured")
           .setValue(this.plugin.keys.groqApiKey)
           .onChange(async (val) => {
             this.plugin.keys.groqApiKey = val.trim();
@@ -76,16 +131,16 @@ export class VisualNoteIllustratorSettingTab extends PluginSettingTab {
       });
 
     new Setting(containerEl)
-      .setName("OpenRouter API key")
-      .setDesc("Stored only on this device (never synced to GitHub).")
+      .setName("OpenAI API key (optional override)")
+      .setDesc("Leave blank to reuse Plato Reader's key automatically.")
       .addText((text) => {
         text.inputEl.type = "password";
         text.inputEl.autocomplete = "off";
         text
-          .setPlaceholder("sk-or-...")
-          .setValue(this.plugin.keys.openrouterApiKey)
+          .setPlaceholder("Using shared key if configured")
+          .setValue(this.plugin.keys.openaiApiKey)
           .onChange(async (val) => {
-            this.plugin.keys.openrouterApiKey = val.trim();
+            this.plugin.keys.openaiApiKey = val.trim();
             this.plugin.saveKeys();
           });
       });
