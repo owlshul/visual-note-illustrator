@@ -1,5 +1,5 @@
 import { type Editor, MarkdownView, type Menu, Notice, Platform, Plugin, requestUrl, type TFile } from "obsidian";
-import { analyzeNoteForVisuals, rerankCandidatesWithVision } from "./ai";
+import { analyzeNoteForVisuals, distillSelectionToQueries, rerankCandidatesWithVision } from "./ai";
 import { renderVisualGalleryBlock } from "./gallery";
 import { findCandidatesForSuggestion, rankCandidatesLocally } from "./image-search";
 import {
@@ -12,7 +12,7 @@ import { discoverSharedApiKeys, mergeKeysWithShared } from "./key-importer";
 import { VisualPreviewModal } from "./modal";
 import { cleanSelectionQuery, FloatingVisualPill, type PillAnchorRect } from "./selection-pill";
 import { VisualNoteIllustratorSettingTab } from "./settings";
-import { VISUAL_SIDEBAR_VIEW_TYPE, VisualGoogleSidebarView } from "./sidebar-view";
+import { type SidebarQueryGroup, VISUAL_SIDEBAR_VIEW_TYPE, VisualGoogleSidebarView } from "./sidebar-view";
 import {
   DEFAULT_KEYS,
   DEFAULT_SETTINGS,
@@ -90,8 +90,12 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
         getSettings: () => this.settings,
         getEffectiveKeys: () => this.getEffectiveKeys(),
         http: this.http,
-        onInsertCandidate: async (candidate, query) => {
-          await this.insertQuickSidebarCandidate(candidate, query);
+        onInsertCandidate: async (candidate, query, group) => {
+          await this.insertQuickSidebarCandidate(candidate, query, group);
+        },
+        onExtractNoteQueries: async () => this.extractSidebarNoteQueries(),
+        onJumpToAnchor: async (group) => {
+          await this.jumpToNoteSection(group);
         },
       })
     );
@@ -100,9 +104,8 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
       id: "open-google-images-sidebar",
       name: "Open Google Images Sidebar (for selection)",
       callback: () => {
-        const sel = this.captureSelection()?.text;
-        const query = sel ? cleanSelectionQuery(sel, this.settings.quickSearchSuffix) : "";
-        void this.openSidebarWithQuery(query);
+        const sel = this.captureSelection()?.text ?? "";
+        void this.openSidebarForSelection(sel);
       },
     });
 
@@ -110,8 +113,7 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
       const captured = this.captureSelection() ?? this.lastSelection;
       if (captured?.text) {
         this.lastSelection = captured;
-        const query = cleanSelectionQuery(captured.text, this.settings.quickSearchSuffix);
-        void this.openSidebarWithQuery(query);
+        void this.openSidebarForSelection(captured.text);
       }
     });
 
@@ -126,8 +128,7 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
             .onClick(() => {
               const view = this.app.workspace.getActiveViewOfType(MarkdownView);
               this.lastSelection = { text: sel, file: view?.file ?? this.lastMarkdownFile };
-              const query = cleanSelectionQuery(sel, this.settings.quickSearchSuffix);
-              void this.openSidebarWithQuery(query);
+              void this.openSidebarForSelection(sel);
             });
         });
       })
@@ -279,7 +280,7 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
     return { text, file: view.file, anchor };
   }
 
-  async openSidebarWithQuery(query: string): Promise<void> {
+  private async getOrOpenSidebarView(): Promise<VisualGoogleSidebarView | null> {
     const { workspace } = this.app;
     let leaf = workspace.getLeavesOfType(VISUAL_SIDEBAR_VIEW_TYPE)[0];
     if (!leaf) {
@@ -288,16 +289,154 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
       await leaf.setViewState({ type: VISUAL_SIDEBAR_VIEW_TYPE, active: true });
     }
     workspace.revealLeaf(leaf);
-    if (leaf.view instanceof VisualGoogleSidebarView && query.trim()) {
-      leaf.view.searchQuery(query.trim());
+    return leaf.view instanceof VisualGoogleSidebarView ? leaf.view : null;
+  }
+
+  async openSidebarWithQuery(query: string): Promise<void> {
+    const view = await this.getOrOpenSidebarView();
+    if (view && query.trim()) {
+      view.searchQuery(query.trim());
+    }
+  }
+
+  async openSidebarForSelection(rawText: string): Promise<void> {
+    const trimmed = rawText.trim();
+    const view = await this.getOrOpenSidebarView();
+    if (!view || !trimmed) return;
+
+    const wordCount = trimmed.split(/\s+/).filter(Boolean).length;
+    const fallbackQuery = cleanSelectionQuery(trimmed, this.settings.quickSearchSuffix);
+
+    if (wordCount <= 7) {
+      view.searchQuery(fallbackQuery);
+      return;
+    }
+
+    // Long paragraph selected -> distill into 3 crisp natural Google Image queries with AI
+    const file =
+      this.lastSelection?.file ??
+      this.app.workspace.getActiveViewOfType(MarkdownView)?.file ??
+      this.lastMarkdownFile;
+    view.setAiLoading("Extracting crisp Google Image queries from your paragraph...");
+    try {
+      const keys = await this.getEffectiveKeys();
+      const queries = await distillSelectionToQueries(
+        file?.basename ?? "Study Note",
+        trimmed,
+        this.settings,
+        keys,
+        this.http
+      );
+      if (queries.length > 0) {
+        view.setQueryGroups(
+          [
+            {
+              concept: trimmed.slice(0, 46) + (trimmed.length > 46 ? "..." : ""),
+              anchorSnippet: trimmed.slice(0, 120),
+              notePath: file?.path,
+              queries,
+            },
+          ],
+          true
+        );
+        return;
+      }
+    } catch {
+      // Fall back to direct trimmed query
+    }
+    view.searchQuery(fallbackQuery);
+  }
+
+  private async extractSidebarNoteQueries(): Promise<SidebarQueryGroup[]> {
+    const file =
+      this.app.workspace.getActiveViewOfType(MarkdownView)?.file ??
+      this.lastMarkdownFile ??
+      this.lastSelection?.file;
+    if (!file) {
+      throw new Error("Open a Markdown note first to extract visual queries.");
+    }
+    this.lastMarkdownFile = file;
+    const content = await this.app.vault.read(file);
+    const keys = await this.getEffectiveKeys();
+    const suggestions = await analyzeNoteForVisuals(
+      file.basename,
+      content,
+      this.settings,
+      keys,
+      this.http
+    );
+    return suggestions.map((s) => ({
+      concept: s.concept,
+      anchorHeading: s.anchorHeading,
+      anchorSnippet: s.anchorSnippet,
+      notePath: file.path,
+      queries: s.searchQueries,
+    }));
+  }
+
+  private async jumpToNoteSection(group: SidebarQueryGroup): Promise<void> {
+    const target =
+      (group.notePath ? this.app.vault.getAbstractFileByPath(group.notePath) : null) ??
+      this.app.workspace.getActiveViewOfType(MarkdownView)?.file ??
+      this.lastMarkdownFile;
+    if (!target || !("extension" in target)) return;
+    const file = target as TFile;
+
+    const mdLeaves = this.app.workspace.getLeavesOfType("markdown");
+    let leaf = mdLeaves.find((l) => (l.view as MarkdownView).file?.path === file.path);
+    if (!leaf) {
+      leaf = mdLeaves[0] ?? this.app.workspace.getLeaf(false);
+      await leaf.openFile(file);
+    }
+    this.app.workspace.setActiveLeaf(leaf, { focus: true });
+
+    const content = await this.app.vault.read(file);
+    const lines = content.split(/\r?\n/);
+    const norm = (s: string) =>
+      s
+        .toLowerCase()
+        .replace(/[*_`#=[\]()>-]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+
+    let matchLine = -1;
+    if (group.anchorHeading) {
+      const hNeedle = norm(group.anchorHeading);
+      if (hNeedle) {
+        matchLine = lines.findIndex((l) => {
+          const ln = norm(l);
+          return ln && (ln === hNeedle || ln.includes(hNeedle));
+        });
+      }
+    }
+    if (matchLine < 0 && group.anchorSnippet) {
+      const sNeedle = norm(group.anchorSnippet).slice(0, 60);
+      if (sNeedle.length >= 8) {
+        matchLine = lines.findIndex((l) => norm(l).includes(sNeedle));
+      }
+    }
+    if (matchLine < 0) return;
+
+    const view = leaf.view;
+    if (view instanceof MarkdownView && view.getMode() === "source") {
+      const lineLen = lines[matchLine]?.length ?? 0;
+      view.editor.setSelection({ line: matchLine, ch: 0 }, { line: matchLine, ch: lineLen });
+      view.editor.scrollIntoView(
+        { from: { line: Math.max(0, matchLine - 2), ch: 0 }, to: { line: matchLine + 2, ch: lineLen } },
+        true
+      );
+    } else {
+      await leaf.openFile(file, { eState: { line: matchLine } });
     }
   }
 
   private async insertQuickSidebarCandidate(
     candidate: ImageCandidate,
-    query: string
+    query: string,
+    group?: SidebarQueryGroup
   ): Promise<void> {
     const targetFile =
+      (group?.notePath ? (this.app.vault.getAbstractFileByPath(group.notePath) as TFile | null) : null) ??
       this.lastSelection?.file ??
       this.app.workspace.getActiveViewOfType(MarkdownView)?.file ??
       this.lastMarkdownFile;
@@ -323,11 +462,13 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
       await this.app.vault.adapter.writeBinary(vaultImagePath, downloaded);
     }
 
-    const anchorText = this.lastSelection?.text;
+    const anchorHeading = group?.anchorHeading;
+    const anchorText = group?.anchorSnippet ?? this.lastSelection?.text;
     await this.app.vault.process(targetFile, (current) => {
       const res = insertVisualsIntoMarkdown(current, [
         {
-          concept: query,
+          concept: group?.concept ?? query,
+          anchorHeading,
           anchorSnippet: anchorText,
           imageUrl,
           vaultImagePath,

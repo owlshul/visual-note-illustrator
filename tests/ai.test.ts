@@ -1,8 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { extractJsonArray } from "../src/ai.ts";
+import { distillSelectionToQueries, extractJsonArray } from "../src/ai.ts";
 import { mergeKeysWithShared } from "../src/key-importer.ts";
-import { DEFAULT_KEYS } from "../src/types.ts";
+import { DEFAULT_KEYS, DEFAULT_SETTINGS } from "../src/types.ts";
 
 describe("ai JSON parsing", () => {
   it("parses fenced JSON arrays cleanly", () => {
@@ -26,5 +26,37 @@ describe("ai JSON parsing", () => {
     assert.equal(merged.geminiApiKey, "manual-gem");
     assert.equal(merged.openrouterApiKey, "shared-or");
     assert.equal(merged.groqApiKey, "shared-groq");
+  });
+
+  it("distills long highlighted paragraphs into concise Google Images queries", async () => {
+    const queries = await distillSelectionToQueries(
+      "Indian Federalism",
+      "Article 371A to 371I grant special protections to North-Eastern and regional states like Nagaland and Mizoram.",
+      DEFAULT_SETTINGS,
+      { ...DEFAULT_KEYS, geminiApiKey: "fake-key" },
+      async () => ({
+        status: 200,
+        text: "",
+        arrayBuffer: new ArrayBuffer(0),
+        json: {
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: '["article 371 special provisions flowchart", "indian asymmetric federalism diagram", "nagaland article 371a summary chart"]',
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      })
+    );
+    assert.deepEqual(queries, [
+      "article 371 special provisions flowchart",
+      "indian asymmetric federalism diagram",
+      "nagaland article 371a summary chart",
+    ]);
   });
 });

@@ -490,6 +490,50 @@ export async function analyzeNoteForVisuals(
   throw lastError ?? new Error("AI found no clear visual concepts to illustrate in this note.");
 }
 
+/**
+ * Turns a highlighted paragraph or multi-sentence excerpt into 3 natural Google Image search queries
+ * (diagram/flowchart/portrait-friendly, avoiding overly long prose strings).
+ */
+export async function distillSelectionToQueries(
+  noteTitle: string,
+  selectedText: string,
+  settings: VisualPluginSettings,
+  keys: DeviceApiKeys,
+  http: HttpRequestFn
+): Promise<string[]> {
+  const order: AiProvider[] = Array.from(
+    new Set<AiProvider>([settings.aiProvider, "gemini", "openrouter", "groq", "openai"])
+  ).filter((p) => getActiveApiKey(p, keys).length > 0);
+
+  if (order.length === 0) return [];
+
+  const systemPrompt =
+    "Convert highlighted study text into 3 concise, natural Google Images search queries (3 to 6 words each) that actually return diagrams, charts, infographics, PPT summary slides, or portraits for people. Return ONLY a JSON array of 3 strings.";
+  const userPrompt = `Note topic: "${noteTitle}"\nHighlighted text:\n"""\n${selectedText.slice(0, 1200)}\n"""\nReturn a JSON array of 3 natural image search queries.`;
+
+  for (const provider of order) {
+    try {
+      const rawText = await runProviderOnce(
+        provider,
+        getActiveApiKey(provider, keys),
+        userPrompt,
+        systemPrompt,
+        settings,
+        http
+      );
+      const parsed = extractJsonArray(rawText)
+        .map((q) => String(q).trim())
+        .filter((q) => q.length >= 3);
+      if (parsed.length > 0) {
+        return Array.from(new Set(parsed)).slice(0, 4);
+      }
+    } catch {
+      // Try next configured provider
+    }
+  }
+  return [];
+}
+
 export interface VisionRerankResult {
   candidates: ImageCandidate[];
   accepted: boolean;

@@ -17,11 +17,21 @@ import type {
 
 export const VISUAL_SIDEBAR_VIEW_TYPE = "visual-google-images-sidebar";
 
+export interface SidebarQueryGroup {
+  concept: string;
+  anchorHeading?: string;
+  anchorSnippet?: string;
+  notePath?: string;
+  queries: string[];
+}
+
 export interface VisualSidebarCallbacks {
   getSettings: () => VisualPluginSettings;
   getEffectiveKeys: () => Promise<DeviceApiKeys>;
   http: HttpRequestFn;
-  onInsertCandidate: (candidate: ImageCandidate, query: string) => Promise<void>;
+  onInsertCandidate: (candidate: ImageCandidate, query: string, group?: SidebarQueryGroup) => Promise<void>;
+  onExtractNoteQueries: () => Promise<SidebarQueryGroup[]>;
+  onJumpToAnchor: (group: SidebarQueryGroup) => Promise<void>;
 }
 
 interface ElectronWebviewElement extends HTMLElement {
@@ -54,6 +64,12 @@ export class VisualGoogleSidebarView extends ItemView {
   private tabGoogleBtn!: HTMLButtonElement;
   private tabGridBtn!: HTMLButtonElement;
   private navButtonsWrap!: HTMLDivElement;
+  private aiTrayEl!: HTMLDivElement;
+  private aiListEl!: HTMLDivElement;
+  private aiTrayCollapsed = false;
+  private aiCollapseBtn!: HTMLButtonElement;
+  private queryGroups: SidebarQueryGroup[] = [];
+  private activeGroup: SidebarQueryGroup | undefined;
   private webviewEl: ElectronWebviewElement | null = null;
   private webviewFailed = false;
   private gridSearchId = 0;
@@ -120,8 +136,13 @@ export class VisualGoogleSidebarView extends ItemView {
       attr: { title: "Open in system browser", type: "button" },
     });
 
-    // Quick suffix modifier chips
+    // Quick suffix modifier chips + AI Extract Note Queries button
     const chipRow = header.createDiv({ cls: "vni-sidebar-chips" });
+    const extractBtn = chipRow.createEl("button", {
+      text: "✨ Scan Note",
+      cls: "vni-sb-chip vni-sb-ai-btn",
+      attr: { title: "Extract clickable Google Image queries from active note", type: "button" },
+    });
     for (const chip of ["visual", "diagram", "flowchart", "portrait", "UPSC"]) {
       const btn = chipRow.createEl("button", {
         text: `+ ${chip}`,
@@ -136,6 +157,52 @@ export class VisualGoogleSidebarView extends ItemView {
         this.searchQuery(next);
       });
     }
+
+    // Collapsible AI extracted queries & section-jump tray
+    this.aiTrayEl = header.createDiv({ cls: "vni-sb-ai-tray" });
+    this.aiTrayEl.style.display = "none";
+    const trayTop = this.aiTrayEl.createDiv({ cls: "vni-sb-ai-tray-top" });
+    trayTop.createEl("span", { text: "AI Visual Queries", cls: "vni-sb-ai-heading" });
+    const trayBtns = trayTop.createDiv({ cls: "vni-sb-ai-tray-btns" });
+    this.aiCollapseBtn = trayBtns.createEl("button", {
+      text: "Hide",
+      cls: "vni-sb-mini-link",
+      attr: { type: "button" },
+    });
+    const clearAiBtn = trayBtns.createEl("button", {
+      text: "✕",
+      cls: "vni-sb-mini-link",
+      attr: { title: "Clear queries", type: "button" },
+    });
+    this.aiListEl = this.aiTrayEl.createDiv({ cls: "vni-sb-ai-list" });
+
+    this.aiCollapseBtn.addEventListener("click", () => {
+      this.aiTrayCollapsed = !this.aiTrayCollapsed;
+      this.aiListEl.style.display = this.aiTrayCollapsed ? "none" : "flex";
+      this.aiCollapseBtn.setText(this.aiTrayCollapsed ? "Show" : "Hide");
+    });
+    clearAiBtn.addEventListener("click", () => {
+      this.queryGroups = [];
+      this.activeGroup = undefined;
+      this.aiTrayEl.style.display = "none";
+    });
+
+    extractBtn.addEventListener("click", async () => {
+      extractBtn.disabled = true;
+      const orig = extractBtn.textContent;
+      extractBtn.textContent = "Scanning...";
+      this.setAiLoading("Extracting visual topics & Google queries from note...");
+      try {
+        const groups = await this.callbacks.onExtractNoteQueries();
+        this.setQueryGroups(groups, true);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.setAiError(msg);
+      } finally {
+        extractBtn.disabled = false;
+        extractBtn.textContent = orig;
+      }
+    });
 
     // Tabs: Live Google Images (Desktop) vs Quick Grid (Desktop + iPad)
     const tabRow = header.createDiv({ cls: "vni-sidebar-tabs" });
@@ -207,18 +274,111 @@ export class VisualGoogleSidebarView extends ItemView {
     this.webviewEl = null;
   }
 
-  searchQuery(query: string): void {
+  searchQuery(query: string, sourceGroup?: SidebarQueryGroup): void {
     const clean = query.trim();
     if (!clean) return;
     this.currentQuery = clean;
+    if (sourceGroup) {
+      this.activeGroup = sourceGroup;
+    }
     if (this.queryInputEl) {
       this.queryInputEl.value = clean;
     }
+    this.highlightActiveQueryChip();
 
     if (this.activeTab === "google") {
       this.loadGoogleWebview(clean);
     } else {
       void this.loadQuickGrid(clean);
+    }
+  }
+
+  setAiLoading(message: string): void {
+    if (!this.aiTrayEl || !this.aiListEl) return;
+    this.aiTrayCollapsed = false;
+    this.aiCollapseBtn.setText("Hide");
+    this.aiTrayEl.style.display = "block";
+    this.aiListEl.style.display = "flex";
+    this.aiListEl.empty();
+    this.aiListEl.createDiv({ text: message, cls: "vni-sb-ai-status" });
+  }
+
+  setAiError(message: string): void {
+    if (!this.aiTrayEl || !this.aiListEl) return;
+    this.aiTrayEl.style.display = "block";
+    this.aiListEl.style.display = "flex";
+    this.aiListEl.empty();
+    this.aiListEl.createDiv({ text: message, cls: "vni-sb-ai-status" });
+  }
+
+  setQueryGroups(groups: SidebarQueryGroup[], autoSearchFirst = false): void {
+    this.queryGroups = groups;
+    if (!this.aiTrayEl || !this.aiListEl) return;
+
+    if (groups.length === 0) {
+      this.aiTrayEl.style.display = "none";
+      return;
+    }
+
+    this.aiTrayCollapsed = false;
+    this.aiCollapseBtn.setText("Hide");
+    this.aiTrayEl.style.display = "block";
+    this.aiListEl.style.display = "flex";
+    this.renderQueryGroups();
+
+    if (autoSearchFirst && groups[0]?.queries[0]) {
+      this.searchQuery(groups[0].queries[0], groups[0]);
+    }
+  }
+
+  private renderQueryGroups(): void {
+    if (!this.aiListEl) return;
+    this.aiListEl.empty();
+
+    for (const group of this.queryGroups) {
+      const card = this.aiListEl.createDiv({ cls: "vni-sb-ai-group" });
+      const titleRow = card.createDiv({ cls: "vni-sb-ai-title-row" });
+
+      const jumpBtn = titleRow.createEl("button", {
+        cls: "vni-sb-jump-btn",
+        attr: {
+          title: group.anchorHeading
+            ? `Jump to "${group.anchorHeading}" in note`
+            : "Jump to this section in note",
+          type: "button",
+        },
+      });
+      jumpBtn.createSpan({ text: "➤", cls: "vni-sb-jump-arrow" });
+      jumpBtn.createSpan({ text: group.concept, cls: "vni-sb-jump-text" });
+
+      jumpBtn.addEventListener("click", () => {
+        this.activeGroup = group;
+        void this.callbacks.onJumpToAnchor(group);
+      });
+
+      const pillsWrap = card.createDiv({ cls: "vni-sb-query-pills" });
+      for (const q of group.queries) {
+        const qBtn = pillsWrap.createEl("button", {
+          text: q,
+          cls: "vni-sb-query-pill",
+          attr: { type: "button", "data-query": q },
+        });
+        if (q.toLowerCase() === this.currentQuery.toLowerCase()) {
+          qBtn.addClass("is-active");
+        }
+        qBtn.addEventListener("click", () => {
+          this.searchQuery(q, group);
+        });
+      }
+    }
+  }
+
+  private highlightActiveQueryChip(): void {
+    if (!this.aiListEl) return;
+    const lower = this.currentQuery.toLowerCase();
+    for (const btn of Array.from(this.aiListEl.querySelectorAll(".vni-sb-query-pill"))) {
+      const q = btn.getAttribute("data-query") ?? "";
+      btn.classList.toggle("is-active", q.toLowerCase() === lower);
     }
   }
 
@@ -437,7 +597,7 @@ export class VisualGoogleSidebarView extends ItemView {
         insertBtn.addEventListener("click", async () => {
           insertBtn.disabled = true;
           try {
-            await this.callbacks.onInsertCandidate(cand, query);
+            await this.callbacks.onInsertCandidate(cand, query, this.activeGroup);
           } finally {
             insertBtn.disabled = false;
           }
