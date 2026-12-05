@@ -93,6 +93,9 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
         onInsertCandidate: async (candidate, query, group) => {
           await this.insertQuickSidebarCandidate(candidate, query, group);
         },
+        onInsertAiText: async (aiText, queryHint) => {
+          await this.insertAiTextToNote(aiText, queryHint);
+        },
         onExtractNoteQueries: async () => this.extractSidebarNoteQueries(),
         onJumpToAnchor: async (group) => {
           await this.jumpToNoteSection(group);
@@ -545,6 +548,38 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
     });
 
     new Notice(`Inserted image into "${targetFile.basename}".`);
+  }
+
+  private async insertAiTextToNote(aiText: string, queryHint?: string): Promise<void> {
+    const targetFile =
+      this.lastSelection?.file ??
+      this.app.workspace.getActiveViewOfType(MarkdownView)?.file ??
+      this.lastMarkdownFile;
+    if (!targetFile) {
+      new Notice("Open a Markdown note first to add the AI response.");
+      return;
+    }
+
+    const anchorText = this.lastSelection?.text;
+    const preview = (anchorText || queryHint || "Google AI Mode").replace(/\s+/g, " ").trim();
+    const shortLabel = preview.length > 48 ? `${preview.slice(0, 48)}…` : preview;
+
+    await this.app.vault.process(targetFile, (current) => {
+      const res = insertVisualsIntoMarkdown(current, [
+        {
+          concept: queryHint || "Google AI Mode",
+          anchorSnippet: anchorText,
+          calloutType: "INFO",
+          calloutTitle: `Google AI Mode: ${shortLabel}`,
+          calloutBody: aiText,
+          widthPx: this.settings.imageWidthPx,
+          includeCaptions: false,
+        },
+      ]);
+      return res.content;
+    });
+
+    new Notice(`Added collapsed AI response to "${targetFile.basename}".`);
   }
 
   refreshSidebarTags(): void {

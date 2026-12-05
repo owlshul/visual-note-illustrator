@@ -32,6 +32,7 @@ export interface VisualSidebarCallbacks {
   getEffectiveKeys: () => Promise<DeviceApiKeys>;
   http: HttpRequestFn;
   onInsertCandidate: (candidate: ImageCandidate, query: string, group?: SidebarQueryGroup) => Promise<void>;
+  onInsertAiText: (aiText: string, queryHint?: string) => Promise<void>;
   onExtractNoteQueries: () => Promise<SidebarQueryGroup[]>;
   onJumpToAnchor: (group: SidebarQueryGroup) => Promise<void>;
   onSaveQuickTags: (tags: string[]) => Promise<void>;
@@ -46,6 +47,7 @@ interface ElectronWebviewElement extends HTMLElement {
   goForward?: () => void;
   reload?: () => void;
   loadURL?: (url: string) => Promise<void> | void;
+  executeJavaScript?: <T = unknown>(code: string, userGesture?: boolean) => Promise<T>;
 }
 
 export type SidebarGoogleMode = "images" | "ai-mode" | "grid";
@@ -80,6 +82,7 @@ export class VisualGoogleSidebarView extends ItemView {
   private tagEditorEl!: HTMLDivElement;
   private tagInputEl!: HTMLTextAreaElement;
   private aiTrayEl!: HTMLDivElement;
+  private aiCaptureBarEl!: HTMLDivElement;
   private aiListEl!: HTMLDivElement;
   private aiTrayCollapsed = false;
   private aiCollapseBtn!: HTMLButtonElement;
@@ -219,6 +222,58 @@ export class VisualGoogleSidebarView extends ItemView {
         void commitTags();
       } else if (e.key === "Escape") {
         this.tagEditorEl.style.display = "none";
+      }
+    });
+
+    // Subtle AI Mode capture actions (Copy AI / + Add to Note below selection)
+    this.aiCaptureBarEl = header.createDiv({ cls: "vni-sb-capture-bar" });
+    this.aiCaptureBarEl.style.display = "none";
+    this.aiCaptureBarEl.createSpan({
+      text: "Save response:",
+      cls: "vni-sb-capture-label",
+    });
+    const copyAiBtn = this.aiCaptureBarEl.createEl("button", {
+      text: "Copy AI",
+      cls: "vni-sb-subtle-btn",
+      attr: { type: "button", title: "Copy selected text or Google AI Mode answer" },
+    });
+    const addAiNoteBtn = this.aiCaptureBarEl.createEl("button", {
+      text: "+ Add to Note",
+      cls: "vni-sb-subtle-btn",
+      attr: { type: "button", title: "Insert collapsed AI response below selection in note" },
+    });
+
+    copyAiBtn.addEventListener("click", async () => {
+      const text = await this.extractAiModeTextFromWebview();
+      if (!text) {
+        new Notice("Highlight the answer in Google AI Mode first (or wait for it to finish).");
+        return;
+      }
+      await navigator.clipboard?.writeText(text);
+      copyAiBtn.setText("✓ Copied");
+      window.setTimeout(() => copyAiBtn.setText("Copy AI"), 1400);
+    });
+
+    addAiNoteBtn.addEventListener("click", async () => {
+      addAiNoteBtn.disabled = true;
+      try {
+        let text = await this.extractAiModeTextFromWebview();
+        if (!text && navigator.clipboard?.readText) {
+          try {
+            text = (await navigator.clipboard.readText()).trim();
+          } catch {
+            // Clipboard permission unavailable
+          }
+        }
+        if (!text) {
+          new Notice("Select or copy the AI Mode answer first, then click + Add to Note.");
+          return;
+        }
+        await this.callbacks.onInsertAiText(text, this.currentQuery);
+        addAiNoteBtn.setText("✓ Added");
+        window.setTimeout(() => addAiNoteBtn.setText("+ Add to Note"), 1600);
+      } finally {
+        addAiNoteBtn.disabled = false;
       }
     });
 
@@ -624,7 +679,34 @@ export class VisualGoogleSidebarView extends ItemView {
     if (this.tagEditorEl) {
       this.tagEditorEl.style.display = "none";
     }
+    if (this.aiCaptureBarEl) {
+      this.aiCaptureBarEl.style.display = this.activeTab === "ai-mode" ? "flex" : "none";
+    }
     this.renderQuickTagChips();
+  }
+
+  private async extractAiModeTextFromWebview(): Promise<string> {
+    if (!this.webviewEl?.executeJavaScript) return "";
+    try {
+      const script = `(() => {
+        const sel = window.getSelection ? window.getSelection().toString().trim() : "";
+        if (sel && sel.length >= 10) return sel;
+        const root =
+          document.querySelector('[data-container-id="ai-overview"]') ||
+          document.querySelector('[role="main"]') ||
+          document.querySelector('#search') ||
+          document.body;
+        if (!root) return "";
+        const clone = root.cloneNode(true);
+        clone.querySelectorAll('script, style, noscript, nav, header, footer, textarea, input, button').forEach(el => el.remove());
+        const raw = (clone.innerText || "").trim();
+        return raw.replace(/\\n{3,}/g, "\\n\\n").slice(0, 6000);
+      })()`;
+      const result = await this.webviewEl.executeJavaScript<string>(script, false);
+      return typeof result === "string" ? result.trim() : "";
+    } catch {
+      return "";
+    }
   }
 
   private renderEmptyPrompts(): void {

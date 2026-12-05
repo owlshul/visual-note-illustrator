@@ -8,6 +8,9 @@ export interface VisualInsertOperation {
   imageUrl?: string;
   gallerySlides?: GallerySlide[];
   activeIndex?: number;
+  calloutTitle?: string;
+  calloutBody?: string;
+  calloutType?: "NOTE" | "INFO";
   widthPx: number;
   caption?: string;
   captionPrefix?: string;
@@ -110,6 +113,16 @@ export function formatSingleImageQuote(op: {
 }
 
 function formatEmbedBlock(op: VisualInsertOperation): string[] {
+  if (op.calloutBody?.trim()) {
+    const kind = op.calloutType ?? "INFO";
+    const title = (op.calloutTitle ?? "AI Note").replace(/[\r\n]+/g, " ").trim().slice(0, 72);
+    const bodyLines = op.calloutBody
+      .trim()
+      .split(/\r?\n/)
+      .map((l) => (l.trim() ? `> ${l}` : ">"));
+    return [`> [!${kind}]- ${title}`, ...bodyLines];
+  }
+
   const width = Math.max(150, op.widthPx);
   if (op.gallerySlides && op.gallerySlides.length > 1) {
     const prefix = op.captionPrefix?.trim() ? `${op.captionPrefix.trim()} ` : "";
@@ -408,6 +421,13 @@ export function insertVisualsIntoMarkdown(
   const scheduled: Array<{ lineIndex: number; block: string[] }> = [];
 
   for (const op of operations) {
+    if (op.calloutBody?.trim()) {
+      const block = formatEmbedBlock(op);
+      const lineIndex = findInsertionLineIndex(lines, masked, op);
+      scheduled.push({ lineIndex, block });
+      continue;
+    }
+
     const checkTargets: string[] = [];
     if (op.gallerySlides && op.gallerySlides.length > 0) {
       for (const s of op.gallerySlides) {

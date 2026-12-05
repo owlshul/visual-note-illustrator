@@ -248,6 +248,26 @@ describe("inserter", () => {
     assert.equal(cleanSelectionQuery(longPara, "", 0), longPara);
   });
 
+  it("inserts a collapsed Obsidian callout below the selected snippet", () => {
+    const md = "### Federalism\nIndia is a holding-together federation.\n\n### Next\nMore text.\n";
+    const res = insertVisualsIntoMarkdown(md, [
+      {
+        anchorSnippet: "India is a holding-together federation.",
+        calloutType: "INFO",
+        calloutTitle: "Google AI Mode: Federalism",
+        calloutBody: "Line one explanation.\nLine two example.",
+        widthPx: 420,
+        includeCaptions: false,
+      },
+    ]);
+    assert.equal(res.insertedCount, 1);
+    assert.ok(
+      res.content.includes(
+        "India is a holding-together federation.\n\n> [!INFO]- Google AI Mode: Federalism\n> Line one explanation.\n> Line two example.\n\n### Next"
+      )
+    );
+  });
+
   it("inserts after a closing fenced code block instead of splitting an open ASCII diagram fence", () => {
     const md = [
       "### Step 2: Visual Mind-Map of Unit III",

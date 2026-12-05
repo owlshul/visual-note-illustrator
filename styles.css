@@ -758,6 +758,18 @@
   resize: vertical;
 }
 
+.vni-sb-capture-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vni-sb-capture-label {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-right: auto;
+}
+
 .vni-sb-ai-tray {
   border: 1px solid var(--background-modifier-border);
   border-radius: 8px;
