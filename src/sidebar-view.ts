@@ -32,6 +32,7 @@ export interface VisualSidebarCallbacks {
   onInsertCandidate: (candidate: ImageCandidate, query: string, group?: SidebarQueryGroup) => Promise<void>;
   onExtractNoteQueries: () => Promise<SidebarQueryGroup[]>;
   onJumpToAnchor: (group: SidebarQueryGroup) => Promise<void>;
+  onSaveQuickTags: (tags: string[]) => Promise<void>;
 }
 
 interface ElectronWebviewElement extends HTMLElement {
@@ -72,6 +73,9 @@ export class VisualGoogleSidebarView extends ItemView {
   private tabGridBtn!: HTMLButtonElement;
   private navButtonsWrap!: HTMLDivElement;
   private modifiersEl!: HTMLDivElement;
+  private modWrapEl!: HTMLDivElement;
+  private tagEditorEl!: HTMLDivElement;
+  private tagInputEl!: HTMLInputElement;
   private aiTrayEl!: HTMLDivElement;
   private aiListEl!: HTMLDivElement;
   private aiTrayCollapsed = false;
@@ -164,21 +168,42 @@ export class VisualGoogleSidebarView extends ItemView {
       attr: { title: "Extract topic queries from active note", type: "button" },
     });
 
-    const modWrap = this.modifiersEl.createDiv({ cls: "vni-sidebar-chips" });
-    for (const chip of ["visual", "diagram", "flowchart", "portrait"]) {
-      const btn = modWrap.createEl("button", {
-        text: `+ ${chip}`,
-        cls: "vni-sb-chip",
-        attr: { type: "button" },
-      });
-      btn.addEventListener("click", () => {
-        const cur = this.queryInputEl.value.trim();
-        if (!cur) return;
-        const lower = cur.toLowerCase();
-        const next = lower.includes(chip.toLowerCase()) ? cur : `${cur} ${chip}`;
-        this.searchQuery(next);
-      });
-    }
+    this.modWrapEl = this.modifiersEl.createDiv({ cls: "vni-sidebar-chips" });
+    this.renderQuickTagChips();
+
+    // Inline quick tag editor (toggled by ✎ button right in sidebar)
+    this.tagEditorEl = header.createDiv({ cls: "vni-sb-tag-editor" });
+    this.tagEditorEl.style.display = "none";
+    this.tagInputEl = this.tagEditorEl.createEl("input", {
+      type: "text",
+      placeholder: "Comma-separated tags (e.g. visual, diagram, UPSC)",
+      cls: "vni-sb-tag-input",
+    });
+    const saveTagsBtn = this.tagEditorEl.createEl("button", {
+      text: "Save",
+      cls: "vni-sb-subtle-btn",
+      attr: { type: "button" },
+    });
+    const commitTags = async () => {
+      const parsed = this.tagInputEl.value
+        .split(",")
+        .map((t) => t.trim())
+        .filter(Boolean);
+      await this.callbacks.onSaveQuickTags(parsed);
+      this.tagEditorEl.style.display = "none";
+      this.renderQuickTagChips();
+    };
+    saveTagsBtn.addEventListener("click", () => {
+      void commitTags();
+    });
+    this.tagInputEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        void commitTags();
+      } else if (e.key === "Escape") {
+        this.tagEditorEl.style.display = "none";
+      }
+    });
 
     // Collapsible Note Topics tray (hidden until used)
     this.aiTrayEl = header.createDiv({ cls: "vni-sb-ai-tray" });
@@ -278,6 +303,46 @@ export class VisualGoogleSidebarView extends ItemView {
 
   async onClose(): Promise<void> {
     this.webviewEl = null;
+  }
+
+  refreshQuickTags(): void {
+    this.renderQuickTagChips();
+  }
+
+  private renderQuickTagChips(): void {
+    if (!this.modWrapEl) return;
+    this.modWrapEl.empty();
+    const tags = this.callbacks.getSettings().quickSearchTags ?? [];
+    for (const chip of tags) {
+      const btn = this.modWrapEl.createEl("button", {
+        text: `+ ${chip}`,
+        cls: "vni-sb-chip",
+        attr: { type: "button" },
+      });
+      btn.addEventListener("click", () => {
+        const cur = this.queryInputEl.value.trim();
+        if (!cur) return;
+        const lower = cur.toLowerCase();
+        const next = lower.includes(chip.toLowerCase()) ? cur : `${cur} ${chip}`;
+        this.searchQuery(next);
+      });
+    }
+
+    const editBtn = this.modWrapEl.createEl("button", {
+      text: "✎",
+      cls: "vni-sb-chip vni-sb-chip-edit",
+      attr: { title: "Edit quick search tags", type: "button" },
+    });
+    editBtn.addEventListener("click", () => {
+      const showing = this.tagEditorEl.style.display !== "none";
+      if (showing) {
+        this.tagEditorEl.style.display = "none";
+        return;
+      }
+      this.tagInputEl.value = (this.callbacks.getSettings().quickSearchTags ?? []).join(", ");
+      this.tagEditorEl.style.display = "flex";
+      this.tagInputEl.focus();
+    });
   }
 
   setMode(mode: SidebarGoogleMode, reloadCurrent = false): void {

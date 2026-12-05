@@ -15,6 +15,7 @@ export interface VisualPluginSettings {
   embedAsGallery: boolean;
   enableSelectionPill: boolean;
   quickSearchSuffix: string;
+  quickSearchTags: string[];
   attachmentsFolder: string;
   includeCaptions: boolean;
   includeSourceLinks: boolean;
@@ -43,6 +44,7 @@ export const DEFAULT_SETTINGS: VisualPluginSettings = {
   embedAsGallery: true,
   enableSelectionPill: true,
   quickSearchSuffix: "visual",
+  quickSearchTags: ["visual", "diagram", "flowchart", "portrait", "UPSC"],
   attachmentsFolder: "attachments/visuals",
   includeCaptions: true,
   includeSourceLinks: true,

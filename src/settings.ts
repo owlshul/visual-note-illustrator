@@ -348,6 +348,24 @@ export class VisualNoteIllustratorSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
+      .setName("Quick search tag chips")
+      .setDesc("Comma-separated tags shown at the top of the Google sidebar (e.g. visual, diagram, UPSC).")
+      .addText((text) =>
+        text
+          .setPlaceholder("visual, diagram, flowchart, portrait, UPSC")
+          .setValue(this.plugin.settings.quickSearchTags.join(", "))
+          .onChange(async (val) => {
+            const parsed = val
+              .split(",")
+              .map((t) => t.trim())
+              .filter(Boolean);
+            this.plugin.settings.quickSearchTags = parsed;
+            await this.plugin.saveSettings();
+            this.plugin.refreshSidebarTags();
+          })
+      );
+
+    new Setting(containerEl)
       .setName("Insert all candidates as swipeable slideshow")
       .setDesc(
         "Embeds all found image choices into a compact gallery card with Next/Prev buttons & iPad swipe so you can browse alternates anytime."

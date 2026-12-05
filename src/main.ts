@@ -97,6 +97,10 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
         onJumpToAnchor: async (group) => {
           await this.jumpToNoteSection(group);
         },
+        onSaveQuickTags: async (tags) => {
+          this.settings.quickSearchTags = tags;
+          await this.saveSettings();
+        },
       })
     );
 
@@ -539,11 +543,22 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
     new Notice(`Inserted image into "${targetFile.basename}".`);
   }
 
+  refreshSidebarTags(): void {
+    for (const leaf of this.app.workspace.getLeavesOfType(VISUAL_SIDEBAR_VIEW_TYPE)) {
+      if (leaf.view instanceof VisualGoogleSidebarView) {
+        leaf.view.refreshQuickTags();
+      }
+    }
+  }
+
   async loadSettings(): Promise<void> {
     const loaded = (await this.loadData()) as Partial<VisualPluginSettings> | null;
     this.settings = {
       ...DEFAULT_SETTINGS,
       ...(loaded ?? {}),
+      quickSearchTags: Array.isArray(loaded?.quickSearchTags)
+        ? loaded.quickSearchTags
+        : [...DEFAULT_SETTINGS.quickSearchTags],
     };
   }
 

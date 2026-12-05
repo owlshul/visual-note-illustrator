@@ -735,6 +735,23 @@
   border-color: var(--background-modifier-border-hover);
 }
 
+.vni-sb-chip-edit {
+  padding: 1px 6px;
+}
+
+.vni-sb-tag-editor {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vni-sb-tag-input {
+  flex: 1;
+  min-width: 80px;
+  height: 24px;
+  font-size: 11px;
+}
+
 .vni-sb-ai-tray {
   border: 1px solid var(--background-modifier-border);
   border-radius: 8px;
