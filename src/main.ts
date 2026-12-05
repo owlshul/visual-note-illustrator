@@ -12,7 +12,7 @@ import { discoverSharedApiKeys, mergeKeysWithShared } from "./key-importer";
 import { VisualPreviewModal } from "./modal";
 import { cleanSelectionQuery, FloatingVisualPill, type PillAnchorRect, type VisualPillAction } from "./selection-pill";
 import { VisualNoteIllustratorSettingTab } from "./settings";
-import { type SidebarQueryGroup, VISUAL_SIDEBAR_VIEW_TYPE, VisualGoogleSidebarView } from "./sidebar-view";
+import { type SidebarGoogleMode, type SidebarQueryGroup, VISUAL_SIDEBAR_VIEW_TYPE, VisualGoogleSidebarView } from "./sidebar-view";
 import {
   DEFAULT_KEYS,
   DEFAULT_SETTINGS,
@@ -100,12 +100,21 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
       })
     );
 
-    this.addRibbonIcon("search", "Google Images Visual Sidebar", () => {
+    this.addRibbonIcon("search", "Open Google Images Sidebar", () => {
       const sel = this.captureSelection()?.text;
       if (sel) {
-        void this.openSidebarForSelection(sel);
+        void this.openSidebarForSelection(sel, "images");
       } else {
-        void this.getOrOpenSidebarView();
+        void this.getOrOpenSidebarView("images");
+      }
+    });
+
+    this.addRibbonIcon("globe", "Open Google AI Mode Sidebar", () => {
+      const sel = this.captureSelection()?.text;
+      if (sel) {
+        void this.openSidebarForSelection(sel, "ai-mode");
+      } else {
+        void this.getOrOpenSidebarView("ai-mode");
       }
     });
 
@@ -308,7 +317,7 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
     return { text, file: view.file, anchor };
   }
 
-  private async getOrOpenSidebarView(): Promise<VisualGoogleSidebarView | null> {
+  private async getOrOpenSidebarView(mode?: SidebarGoogleMode): Promise<VisualGoogleSidebarView | null> {
     const { workspace } = this.app;
     let leaf = workspace.getLeavesOfType(VISUAL_SIDEBAR_VIEW_TYPE)[0];
     if (!leaf) {
@@ -317,7 +326,12 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
       await leaf.setViewState({ type: VISUAL_SIDEBAR_VIEW_TYPE, active: true });
     }
     workspace.revealLeaf(leaf);
-    return leaf.view instanceof VisualGoogleSidebarView ? leaf.view : null;
+    const view = leaf.view instanceof VisualGoogleSidebarView ? leaf.view : null;
+    if (view && mode) {
+      const targetMode = mode === "images" && !Platform.isDesktopApp ? "grid" : mode;
+      view.setMode(targetMode, true);
+    }
+    return view;
   }
 
   async openSidebarWithQuery(query: string): Promise<void> {

@@ -1,6 +1,6 @@
 {
   "name": "visual-note-illustrator",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "description": "AI-powered visual learning plugin for Obsidian: identifies key concepts in notes, searches free image APIs, downloads locally, and embeds sized images with captions.",
   "main": "main.js",
   "scripts": {
