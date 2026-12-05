@@ -1,6 +1,11 @@
 export type AiProvider = "gemini" | "openrouter" | "groq" | "openai";
 export type ImageEmbedMode = "url" | "download";
 
+export interface AiModePromptTag {
+  label: string;
+  prompt: string;
+}
+
 export interface VisualPluginSettings {
   aiProvider: AiProvider;
   useSharedAppKeys: boolean;
@@ -16,6 +21,7 @@ export interface VisualPluginSettings {
   enableSelectionPill: boolean;
   quickSearchSuffix: string;
   quickSearchTags: string[];
+  aiModePromptTags: AiModePromptTag[];
   attachmentsFolder: string;
   includeCaptions: boolean;
   includeSourceLinks: boolean;
@@ -45,6 +51,13 @@ export const DEFAULT_SETTINGS: VisualPluginSettings = {
   enableSelectionPill: true,
   quickSearchSuffix: "visual",
   quickSearchTags: ["visual", "diagram", "flowchart", "portrait", "UPSC"],
+  aiModePromptTags: [
+    { label: "ELI5", prompt: "explain simply like I am 5 with intuitive analogies" },
+    { label: "Examples", prompt: "illustrate with concrete real-world examples and case studies" },
+    { label: "Compare", prompt: "compare key points and differences clearly" },
+    { label: "UPSC", prompt: "explain for UPSC Mains with key articles and scholars" },
+    { label: "Bullets", prompt: "summarize in crisp high-yield bullet points" },
+  ],
   attachmentsFolder: "attachments/visuals",
   includeCaptions: true,
   includeSourceLinks: true,

@@ -366,6 +366,36 @@ export class VisualNoteIllustratorSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
+      .setName("Google AI Mode prompt tags")
+      .setDesc("One per line as 'Label: prompt text'. Clicking a tag in AI Mode appends or removes its prompt.")
+      .addTextArea((area) => {
+        area.inputEl.rows = 5;
+        area.inputEl.style.width = "100%";
+        area
+          .setPlaceholder("ELI5: explain simply like I am 5\nExamples: illustrate with concrete examples")
+          .setValue(
+            this.plugin.settings.aiModePromptTags
+              .map((t) => `${t.label}: ${t.prompt}`)
+              .join("\n")
+          )
+          .onChange(async (val) => {
+            const parsed = val
+              .split(/\r?\n/)
+              .map((line) => {
+                const idx = line.indexOf(":");
+                if (idx <= 0) return null;
+                const label = line.slice(0, idx).trim();
+                const prompt = line.slice(idx + 1).trim();
+                return label && prompt ? { label, prompt } : null;
+              })
+              .filter((x): x is { label: string; prompt: string } => x !== null);
+            this.plugin.settings.aiModePromptTags = parsed;
+            await this.plugin.saveSettings();
+            this.plugin.refreshSidebarTags();
+          });
+      });
+
+    new Setting(containerEl)
       .setName("Insert all candidates as swipeable slideshow")
       .setDesc(
         "Embeds all found image choices into a compact gallery card with Next/Prev buttons & iPad swipe so you can browse alternates anytime."

@@ -8,7 +8,9 @@ import {
   searchWikimediaCommons,
   searchWikipediaImages,
 } from "./image-search";
+import { hasQueryFragment, toggleQueryFragment } from "./selection-pill";
 import type {
+  AiModePromptTag,
   DeviceApiKeys,
   HttpRequestFn,
   ImageCandidate,
@@ -33,6 +35,7 @@ export interface VisualSidebarCallbacks {
   onExtractNoteQueries: () => Promise<SidebarQueryGroup[]>;
   onJumpToAnchor: (group: SidebarQueryGroup) => Promise<void>;
   onSaveQuickTags: (tags: string[]) => Promise<void>;
+  onSaveAiModeTags: (tags: AiModePromptTag[]) => Promise<void>;
 }
 
 interface ElectronWebviewElement extends HTMLElement {
@@ -75,7 +78,7 @@ export class VisualGoogleSidebarView extends ItemView {
   private modifiersEl!: HTMLDivElement;
   private modWrapEl!: HTMLDivElement;
   private tagEditorEl!: HTMLDivElement;
-  private tagInputEl!: HTMLInputElement;
+  private tagInputEl!: HTMLTextAreaElement;
   private aiTrayEl!: HTMLDivElement;
   private aiListEl!: HTMLDivElement;
   private aiTrayCollapsed = false;
@@ -174,9 +177,8 @@ export class VisualGoogleSidebarView extends ItemView {
     // Inline quick tag editor (toggled by ✎ button right in sidebar)
     this.tagEditorEl = header.createDiv({ cls: "vni-sb-tag-editor" });
     this.tagEditorEl.style.display = "none";
-    this.tagInputEl = this.tagEditorEl.createEl("input", {
-      type: "text",
-      placeholder: "Comma-separated tags (e.g. visual, diagram, UPSC)",
+    this.tagInputEl = this.tagEditorEl.createEl("textarea", {
+      attr: { rows: "2", placeholder: "Tags..." },
       cls: "vni-sb-tag-input",
     });
     const saveTagsBtn = this.tagEditorEl.createEl("button", {
@@ -185,11 +187,25 @@ export class VisualGoogleSidebarView extends ItemView {
       attr: { type: "button" },
     });
     const commitTags = async () => {
-      const parsed = this.tagInputEl.value
-        .split(",")
-        .map((t) => t.trim())
-        .filter(Boolean);
-      await this.callbacks.onSaveQuickTags(parsed);
+      if (this.activeTab === "ai-mode") {
+        const parsed: AiModePromptTag[] = this.tagInputEl.value
+          .split(/\r?\n/)
+          .map((line) => {
+            const idx = line.indexOf(":");
+            if (idx <= 0) return null;
+            const label = line.slice(0, idx).trim();
+            const prompt = line.slice(idx + 1).trim();
+            return label && prompt ? { label, prompt } : null;
+          })
+          .filter((x): x is AiModePromptTag => x !== null);
+        await this.callbacks.onSaveAiModeTags(parsed);
+      } else {
+        const parsed = this.tagInputEl.value
+          .split(",")
+          .map((t) => t.trim())
+          .filter(Boolean);
+        await this.callbacks.onSaveQuickTags(parsed);
+      }
       this.tagEditorEl.style.display = "none";
       this.renderQuickTagChips();
     };
@@ -197,7 +213,7 @@ export class VisualGoogleSidebarView extends ItemView {
       void commitTags();
     });
     this.tagInputEl.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
+      if (e.key === "Enter" && this.activeTab !== "ai-mode") {
         e.preventDefault();
         void commitTags();
       } else if (e.key === "Escape") {
@@ -312,26 +328,60 @@ export class VisualGoogleSidebarView extends ItemView {
   private renderQuickTagChips(): void {
     if (!this.modWrapEl) return;
     this.modWrapEl.empty();
-    const tags = this.callbacks.getSettings().quickSearchTags ?? [];
-    for (const chip of tags) {
-      const btn = this.modWrapEl.createEl("button", {
-        text: `+ ${chip}`,
-        cls: "vni-sb-chip",
-        attr: { type: "button" },
-      });
-      btn.addEventListener("click", () => {
-        const cur = this.queryInputEl.value.trim();
-        if (!cur) return;
-        const lower = cur.toLowerCase();
-        const next = lower.includes(chip.toLowerCase()) ? cur : `${cur} ${chip}`;
-        this.searchQuery(next);
-      });
+    const curQuery = this.queryInputEl?.value.trim() ?? this.currentQuery;
+    const settings = this.callbacks.getSettings();
+
+    if (this.activeTab === "ai-mode") {
+      const aiTags = settings.aiModePromptTags ?? [];
+      for (const tag of aiTags) {
+        const active = hasQueryFragment(curQuery, tag.prompt);
+        const btn = this.modWrapEl.createEl("button", {
+          text: active ? `✓ ${tag.label}` : `+ ${tag.label}`,
+          cls: `vni-sb-chip${active ? " is-active" : ""}`,
+          attr: { type: "button", title: tag.prompt },
+        });
+        btn.addEventListener("click", () => {
+          const cur = this.queryInputEl.value.trim();
+          const { next } = toggleQueryFragment(cur, tag.prompt);
+          this.queryInputEl.value = next;
+          if (next) {
+            this.searchQuery(next);
+          } else {
+            this.currentQuery = "";
+            this.renderQuickTagChips();
+          }
+        });
+      }
+    } else {
+      const tags = settings.quickSearchTags ?? [];
+      for (const chip of tags) {
+        const active = hasQueryFragment(curQuery, chip);
+        const btn = this.modWrapEl.createEl("button", {
+          text: active ? `✓ ${chip}` : `+ ${chip}`,
+          cls: `vni-sb-chip${active ? " is-active" : ""}`,
+          attr: { type: "button" },
+        });
+        btn.addEventListener("click", () => {
+          const cur = this.queryInputEl.value.trim();
+          const { next } = toggleQueryFragment(cur, chip);
+          this.queryInputEl.value = next;
+          if (next) {
+            this.searchQuery(next);
+          } else {
+            this.currentQuery = "";
+            this.renderQuickTagChips();
+          }
+        });
+      }
     }
 
     const editBtn = this.modWrapEl.createEl("button", {
       text: "✎",
       cls: "vni-sb-chip vni-sb-chip-edit",
-      attr: { title: "Edit quick search tags", type: "button" },
+      attr: {
+        title: this.activeTab === "ai-mode" ? "Edit AI Mode prompt tags" : "Edit quick search tags",
+        type: "button",
+      },
     });
     editBtn.addEventListener("click", () => {
       const showing = this.tagEditorEl.style.display !== "none";
@@ -339,7 +389,18 @@ export class VisualGoogleSidebarView extends ItemView {
         this.tagEditorEl.style.display = "none";
         return;
       }
-      this.tagInputEl.value = (this.callbacks.getSettings().quickSearchTags ?? []).join(", ");
+      const s = this.callbacks.getSettings();
+      if (this.activeTab === "ai-mode") {
+        this.tagInputEl.rows = 4;
+        this.tagInputEl.placeholder = "One per line: Label: prompt text";
+        this.tagInputEl.value = (s.aiModePromptTags ?? [])
+          .map((t) => `${t.label}: ${t.prompt}`)
+          .join("\n");
+      } else {
+        this.tagInputEl.rows = 1;
+        this.tagInputEl.placeholder = "Comma-separated tags (e.g. visual, diagram, UPSC)";
+        this.tagInputEl.value = (s.quickSearchTags ?? []).join(", ");
+      }
       this.tagEditorEl.style.display = "flex";
       this.tagInputEl.focus();
     });
@@ -372,6 +433,7 @@ export class VisualGoogleSidebarView extends ItemView {
       this.queryInputEl.value = clean;
     }
     this.highlightActiveQueryChip();
+    this.renderQuickTagChips();
 
     if (this.activeTab === "grid") {
       void this.loadQuickGrid(clean);
@@ -483,8 +545,12 @@ export class VisualGoogleSidebarView extends ItemView {
       this.navButtonsWrap.style.display = this.activeTab !== "grid" ? "flex" : "none";
     }
     if (this.modifiersEl) {
-      this.modifiersEl.style.display = this.activeTab === "ai-mode" ? "none" : "flex";
+      this.modifiersEl.style.display = "flex";
     }
+    if (this.tagEditorEl) {
+      this.tagEditorEl.style.display = "none";
+    }
+    this.renderQuickTagChips();
   }
 
   private renderEmptyPrompts(): void {

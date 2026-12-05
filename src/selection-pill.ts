@@ -25,6 +25,29 @@ export function cleanSelectionQuery(rawText: string, suffix: string): string {
   return allPresent ? cleaned : `${cleaned} ${trimmedSuffix}`;
 }
 
+export function hasQueryFragment(query: string, fragment: string): boolean {
+  const frag = fragment.trim();
+  if (!frag || !query.trim()) return false;
+  const escaped = frag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?:^|\\s)${escaped}(?=\\s|$)`, "i").test(query);
+}
+
+export function toggleQueryFragment(
+  query: string,
+  fragment: string
+): { next: string; added: boolean } {
+  const q = query.trim();
+  const frag = fragment.trim();
+  if (!frag) return { next: q, added: false };
+  const escaped = frag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp(`(?:^|\\s)${escaped}(?=\\s|$)`, "ig");
+  if (re.test(q)) {
+    const cleaned = q.replace(re, " ").replace(/\s+/g, " ").trim();
+    return { next: cleaned, added: false };
+  }
+  return { next: q ? `${q} ${frag}` : frag, added: true };
+}
+
 export type VisualPillAction = "images" | "ai-mode";
 
 export class FloatingVisualPill {

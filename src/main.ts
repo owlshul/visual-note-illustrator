@@ -101,6 +101,10 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
           this.settings.quickSearchTags = tags;
           await this.saveSettings();
         },
+        onSaveAiModeTags: async (tags) => {
+          this.settings.aiModePromptTags = tags;
+          await this.saveSettings();
+        },
       })
     );
 
@@ -559,6 +563,9 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
       quickSearchTags: Array.isArray(loaded?.quickSearchTags)
         ? loaded.quickSearchTags
         : [...DEFAULT_SETTINGS.quickSearchTags],
+      aiModePromptTags: Array.isArray(loaded?.aiModePromptTags)
+        ? loaded.aiModePromptTags
+        : [...DEFAULT_SETTINGS.aiModePromptTags],
     };
   }
 

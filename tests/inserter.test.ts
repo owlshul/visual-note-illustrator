@@ -5,7 +5,7 @@ import {
   insertVisualsIntoMarkdown,
   slugifyFilename,
 } from "../src/inserter.ts";
-import { cleanSelectionQuery } from "../src/selection-pill.ts";
+import { cleanSelectionQuery, hasQueryFragment, toggleQueryFragment } from "../src/selection-pill.ts";
 
 describe("inserter", () => {
   it("inserts sized embeds with captions below matching headings and snippets", () => {
@@ -272,6 +272,22 @@ describe("inserter", () => {
     assert.equal(res.insertedCount, 1);
     const fenceCloseIdx = res.content.indexOf("```\n\n> ![Unit III Mind Map|420]");
     assert.ok(fenceCloseIdx >= 0, "Visual embed must be inserted AFTER the closing ``` fence, never inside it");
+  });
+
+  it("toggles quick search tags & AI Mode prompts on and off cleanly", () => {
+    const first = toggleQueryFragment("Basic Structure Doctrine", "diagram");
+    assert.equal(first.next, "Basic Structure Doctrine diagram");
+    assert.equal(first.added, true);
+    assert.equal(hasQueryFragment(first.next, "diagram"), true);
+
+    const second = toggleQueryFragment(first.next, "diagram");
+    assert.equal(second.next, "Basic Structure Doctrine");
+    assert.equal(second.added, false);
+
+    const promptToggle = toggleQueryFragment("Federalism", "explain simply like I am 5");
+    assert.equal(promptToggle.next, "Federalism explain simply like I am 5");
+    const removed = toggleQueryFragment(promptToggle.next, "explain simply like I am 5");
+    assert.equal(removed.next, "Federalism");
   });
 
   it("slugifies filenames and infers extensions cleanly", () => {

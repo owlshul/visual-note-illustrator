@@ -735,21 +735,27 @@
   border-color: var(--background-modifier-border-hover);
 }
 
+.vni-sb-chip.is-active {
+  color: var(--text-normal);
+  background-color: var(--background-modifier-hover);
+  border-color: var(--interactive-accent);
+}
+
 .vni-sb-chip-edit {
   padding: 1px 6px;
 }
 
 .vni-sb-tag-editor {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
 }
 
 .vni-sb-tag-input {
   flex: 1;
   min-width: 80px;
-  height: 24px;
   font-size: 11px;
+  resize: vertical;
 }
 
 .vni-sb-ai-tray {
