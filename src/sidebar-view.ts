@@ -8,7 +8,7 @@ import {
   searchWikimediaCommons,
   searchWikipediaImages,
 } from "./image-search";
-import { hasQueryFragment, toggleQueryFragment } from "./selection-pill";
+import { cleanExtractedAiModeText, hasQueryFragment, toggleQueryFragment } from "./selection-pill";
 import type {
   AiModePromptTag,
   DeviceApiKeys,
@@ -689,21 +689,88 @@ export class VisualGoogleSidebarView extends ItemView {
     if (!this.webviewEl?.executeJavaScript) return "";
     try {
       const script = `(() => {
-        const sel = window.getSelection ? window.getSelection().toString().trim() : "";
-        if (sel && sel.length >= 10) return sel;
+        function nodeToMd(node) {
+          if (!node) return "";
+          if (node.nodeType === 3) {
+            return node.nodeValue.replace(/\\s+/g, " ");
+          }
+          if (node.nodeType !== 1) return "";
+          const tag = node.tagName;
+          if (/^(SCRIPT|STYLE|NOSCRIPT|SVG|PATH|NAV|HEADER|FOOTER|BUTTON|INPUT|TEXTAREA)$/.test(tag)) {
+            return "";
+          }
+          if (node.getAttribute && node.getAttribute("aria-hidden") === "true") {
+            return "";
+          }
+
+          if (tag === "BR") return "\\n";
+          if (tag === "HR") return "\\n---\\n";
+
+          if (tag === "TABLE") {
+            const rows = Array.from(node.querySelectorAll("tr")).map((tr) =>
+              Array.from(tr.querySelectorAll("th, td")).map((cell) =>
+                Array.from(cell.childNodes).map(nodeToMd).join("").replace(/\\s+/g, " ").replace(/\\|/g, "\\\\|").trim()
+              )
+            ).filter((r) => r.length > 0);
+            if (rows.length === 0) return "";
+            const colCount = Math.max(...rows.map((r) => r.length));
+            const pad = (r) => Array.from({ length: colCount }, (_, i) => r[i] || "");
+            const head = pad(rows[0]);
+            const sep = head.map(() => "---");
+            const lines = [
+              "| " + head.join(" | ") + " |",
+              "| " + sep.join(" | ") + " |",
+              ...rows.slice(1).map((r) => "| " + pad(r).join(" | ") + " |"),
+            ];
+            return "\\n\\n" + lines.join("\\n") + "\\n\\n";
+          }
+
+          const inner = Array.from(node.childNodes).map(nodeToMd).join("");
+          const trimmed = inner.trim();
+          if (!trimmed) return "";
+
+          if (/^H[1-6]$/.test(tag)) {
+            const lvl = Math.min(6, Math.max(3, Number(tag[1]) + 1));
+            return "\\n\\n" + "#".repeat(lvl) + " " + trimmed + "\\n\\n";
+          }
+          if (tag === "STRONG" || tag === "B") return "**" + trimmed + "**";
+          if (tag === "EM" || tag === "I") return "*" + trimmed + "*";
+          if (tag === "CODE") return "\`" + trimmed + "\`";
+          if (tag === "PRE") return "\\n\\n\`\`\`\\n" + trimmed + "\\n\`\`\`\\n\\n";
+          if (tag === "LI") {
+            const parentTag = node.parentElement ? node.parentElement.tagName : "UL";
+            const prefix = parentTag === "OL" ? "1. " : "- ";
+            return "\\n" + prefix + trimmed.replace(/\\n+/g, " ");
+          }
+          if (tag === "UL" || tag === "OL") return "\\n" + inner.trim() + "\\n";
+          if (tag === "P" || tag === "BLOCKQUOTE") return "\\n\\n" + trimmed + "\\n\\n";
+          if (tag === "DIV" || tag === "SECTION" || tag === "ARTICLE") {
+            return inner.includes("\\n") ? inner : "\\n" + trimmed;
+          }
+          return inner;
+        }
+
+        const sel = window.getSelection ? window.getSelection() : null;
+        if (sel && !sel.isCollapsed && sel.toString().trim().length >= 10 && sel.rangeCount > 0) {
+          const frag = sel.getRangeAt(0).cloneContents();
+          const holder = document.createElement("div");
+          holder.appendChild(frag);
+          return nodeToMd(holder).replace(/\\n{3,}/g, "\\n\\n").trim();
+        }
+
         const root =
           document.querySelector('[data-container-id="ai-overview"]') ||
           document.querySelector('[role="main"]') ||
           document.querySelector('#search') ||
           document.body;
         if (!root) return "";
-        const clone = root.cloneNode(true);
-        clone.querySelectorAll('script, style, noscript, nav, header, footer, textarea, input, button').forEach(el => el.remove());
-        const raw = (clone.innerText || "").trim();
-        return raw.replace(/\\n{3,}/g, "\\n\\n").slice(0, 6000);
+
+        const md = nodeToMd(root).replace(/\\n{3,}/g, "\\n\\n").trim();
+        return md.slice(0, 12000);
       })()`;
       const result = await this.webviewEl.executeJavaScript<string>(script, false);
-      return typeof result === "string" ? result.trim() : "";
+      if (typeof result !== "string" || !result.trim()) return "";
+      return cleanExtractedAiModeText(result);
     } catch {
       return "";
     }

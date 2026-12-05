@@ -49,6 +49,50 @@ export function toggleQueryFragment(
   return { next: q ? `${q} ${frag}` : frag, added: true };
 }
 
+/**
+ * Strips Google AI Mode UI chrome, prompt echoes, highlight markers, and keeps only the latest reply.
+ */
+export function cleanExtractedAiModeText(raw: string): string {
+  let text = raw
+    .replace(/\[Highlight start\]\s*/gi, "")
+    .replace(/\s*\[Highlight end\]/gi, "");
+
+  // If multiple turns exist, keep only the latest AI Mode reply body
+  const replyMatches = Array.from(text.matchAll(/AI Mode reply for[^\n:]*:\s*/gi));
+  if (replyMatches.length > 0) {
+    const last = replyMatches[replyMatches.length - 1];
+    text = text.slice((last.index ?? 0) + last[0].length);
+  } else {
+    const convIdx = text.lastIndexOf("AI Mode conversation:");
+    if (convIdx >= 0) {
+      text = text.slice(convIdx + "AI Mode conversation:".length);
+    }
+  }
+
+  // Strip trailing Google footer / action bar boilerplate
+  const footerMarkers = [
+    /AI can make mistakes[^\n]*/i,
+    /Copied to clipboard/i,
+    /Good response\s*Bad response/i,
+    /Skip to previous prompt/i,
+    /Transcribing\.\.\./i,
+  ];
+  for (const marker of footerMarkers) {
+    const m = marker.exec(text);
+    if (m && m.index !== undefined && m.index > 0) {
+      text = text.slice(0, m.index);
+    }
+  }
+
+  // Strip leading UI navigation lines if no reply header matched
+  text = text.replace(
+    /^(?:Open sidebar|New thread|See your Search history|Personalization|Connected Content Apps|Settings|Copied|Copy|Edit)\s*/gim,
+    ""
+  );
+
+  return text.replace(/\n{3,}/g, "\n\n").trim();
+}
+
 export type VisualPillAction = "images" | "ai-mode";
 
 export class FloatingVisualPill {

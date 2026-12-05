@@ -5,7 +5,12 @@ import {
   insertVisualsIntoMarkdown,
   slugifyFilename,
 } from "../src/inserter.ts";
-import { cleanSelectionQuery, hasQueryFragment, toggleQueryFragment } from "../src/selection-pill.ts";
+import {
+  cleanExtractedAiModeText,
+  cleanSelectionQuery,
+  hasQueryFragment,
+  toggleQueryFragment,
+} from "../src/selection-pill.ts";
 
 describe("inserter", () => {
   it("inserts sized embeds with captions below matching headings and snippets", () => {
@@ -266,6 +271,18 @@ describe("inserter", () => {
         "India is a holding-together federation.\n\n> [!INFO]- Google AI Mode: Federalism\n> Line one explanation.\n> Line two example.\n\n### Next"
       )
     );
+  });
+
+  it("strips Google AI Mode UI chrome, highlight markers, and keeps only the latest turn", () => {
+    const raw = [
+      "Open sidebarNew threadSettings",
+      "AI Mode reply for First Question: Old turn answer.",
+      "AI Mode reply for Second Question: [Highlight start] Key point [Highlight end] explained clearly.",
+      "AI can make mistakes, so double-check responses Copied to clipboard",
+    ].join("\n");
+
+    const cleaned = cleanExtractedAiModeText(raw);
+    assert.equal(cleaned, "Key point explained clearly.");
   });
 
   it("inserts after a closing fenced code block instead of splitting an open ASCII diagram fence", () => {
