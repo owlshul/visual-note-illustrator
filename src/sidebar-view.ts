@@ -89,14 +89,42 @@ function nodeToMd(node) {
     return "\\n\\n" + lines.join("\\n") + "\\n\\n";
   }
 
+  const stripOuterBold = (s) => s.replace(/^\\*\\*(.+)\\*\\*$/, "$1").trim();
+
   const inner = Array.from(node.childNodes).map(nodeToMd).join("");
   const trimmed = inner.trim();
   if (!trimmed) return "";
 
-  if (/^H[1-6]$/.test(tag)) {
-    const lvl = Math.min(6, Math.max(3, Number(tag[1]) + 1));
-    return "\\n\\n" + "#".repeat(lvl) + " " + trimmed + "\\n\\n";
+  const role = node.getAttribute ? node.getAttribute("role") : "";
+  if (/^H[1-6]$/.test(tag) || role === "heading") {
+    const rawLevel = /^H[1-6]$/.test(tag)
+      ? Number(tag[1])
+      : Number(node.getAttribute("aria-level") || "2");
+    const lvl = Math.min(6, Math.max(1, Number.isFinite(rawLevel) ? rawLevel : 2));
+    return "\\n\\n" + "#".repeat(lvl) + " " + stripOuterBold(trimmed) + "\\n\\n";
   }
+
+  // Detect Google AI Mode visual headings (styled <div>/<p>/<span> without semantic <h1>-<h6>)
+  if ((tag === "DIV" || tag === "P" || tag === "SPAN") && window.getComputedStyle) {
+    const singleLine = !trimmed.includes("\\n") && trimmed.length >= 3 && trimmed.length <= 140;
+    const inSpecial = node.closest && node.closest("table, ul, ol, li, pre, code");
+    if (singleLine && !inSpecial) {
+      const cs = window.getComputedStyle(node);
+      const fontSize = parseFloat(cs.fontSize || "0");
+      const fontWeight = parseInt(cs.fontWeight || "400", 10) || (cs.fontWeight === "bold" ? 700 : 400);
+      const isBlockLike = cs.display === "block" || cs.display === "flex" || cs.display === "grid" || tag === "DIV" || tag === "P";
+      if (isBlockLike && fontSize >= 21) {
+        return "\\n\\n# " + stripOuterBold(trimmed) + "\\n\\n";
+      }
+      if (isBlockLike && fontSize >= 17.5 && fontWeight >= 500) {
+        return "\\n\\n## " + stripOuterBold(trimmed) + "\\n\\n";
+      }
+      if (isBlockLike && fontSize >= 15.5 && fontWeight >= 600) {
+        return "\\n\\n### " + stripOuterBold(trimmed) + "\\n\\n";
+      }
+    }
+  }
+
   if (tag === "STRONG" || tag === "B") return "**" + trimmed + "**";
   if (tag === "EM" || tag === "I") return "*" + trimmed + "*";
   if (tag === "CODE") return "\`" + trimmed + "\`";
@@ -109,7 +137,7 @@ function nodeToMd(node) {
   if (tag === "UL" || tag === "OL") return "\\n" + inner.trim() + "\\n";
   if (tag === "P" || tag === "BLOCKQUOTE") return "\\n\\n" + trimmed + "\\n\\n";
   if (tag === "DIV" || tag === "SECTION" || tag === "ARTICLE") {
-    return inner.includes("\\n") ? inner : "\\n" + trimmed;
+    return "\\n" + trimmed + "\\n";
   }
   return inner;
 }

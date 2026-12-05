@@ -319,6 +319,28 @@ function findInsertionLineIndex(
 ): number {
   // 1. Exact or near-exact snippet match
   if (op.anchorSnippet) {
+    const rawLines = op.anchorSnippet
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0);
+    // For multi-line selections, match the final line first so we insert below the entire selected area
+    if (rawLines.length > 1) {
+      const lastLineNeedle = normalizeForMatch(rawLines[rawLines.length - 1]);
+      if (lastLineNeedle.length >= 6) {
+        for (let i = 0; i < lines.length; i++) {
+          if (masked[i]) continue;
+          const lineNorm = normalizeForMatch(lines[i]);
+          if (!lineNorm || isHorizontalRule(lines[i])) continue;
+          if (
+            lineNorm.includes(lastLineNeedle) ||
+            (lastLineNeedle.includes(lineNorm) && lineNorm.length >= 18)
+          ) {
+            return advanceToSafeBlockEnd(lines, masked, i);
+          }
+        }
+      }
+    }
+
     const needle = normalizeForMatch(op.anchorSnippet);
     if (needle.length >= 6) {
       // 1a. Substring match on single lines first so headings don't swallow following lines

@@ -52,7 +52,7 @@ export function toggleQueryFragment(
 /**
  * Strips Google AI Mode UI chrome, prompt echoes, highlight markers, and keeps only the latest reply.
  */
-export function cleanExtractedAiModeText(raw: string): string {
+export function cleanExtractedAiModeText(raw: string, echoedPrompt?: string): string {
   let text = raw
     .replace(/\[Highlight start\]\s*/gi, "")
     .replace(/\s*\[Highlight end\]/gi, "");
@@ -66,6 +66,21 @@ export function cleanExtractedAiModeText(raw: string): string {
     const convIdx = text.lastIndexOf("AI Mode conversation:");
     if (convIdx >= 0) {
       text = text.slice(convIdx + "AI Mode conversation:".length);
+    }
+  }
+
+  // Strip echoed user prompt if Google's turn container included it at the top
+  if (echoedPrompt) {
+    const promptNorm = echoedPrompt.replace(/[#*_`>\[\]]/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
+    const lines = text.trimStart().split(/\r?\n/);
+    if (lines.length > 1 && promptNorm.length >= 20) {
+      const firstLineNorm = lines[0].replace(/[#*_`>\[\]]/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
+      if (
+        firstLineNorm.length >= 16 &&
+        (promptNorm.includes(firstLineNorm) || firstLineNorm.includes(promptNorm.slice(0, 48)))
+      ) {
+        text = lines.slice(1).join("\n");
+      }
     }
   }
 

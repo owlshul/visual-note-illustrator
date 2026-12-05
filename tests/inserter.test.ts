@@ -329,6 +329,42 @@ describe("inserter", () => {
     assert.equal(removed.next, "Federalism");
   });
 
+  it("inserts collapsed callouts below the entire multi-line selection and strips echoed prompts", () => {
+    const md = [
+      "#### The Union Territory (UT) Model: Sub-State Asymmetry",
+      "Beyond full states, India created Union Territories (Articles 239-241) for special regions.",
+      "",
+      "Next unrelated paragraph.",
+    ].join("\n");
+
+    const selected = [
+      "#### The Union Territory (UT) Model: Sub-State Asymmetry",
+      "Beyond full states, India created Union Territories (Articles 239-241) for special regions.",
+    ].join("\n");
+
+    const cleaned = cleanExtractedAiModeText(
+      "The Union Territory (UT) Model: Sub-State Asymmetry Beyond full states, India created Union Territories (Articles 239-241) for special regions.\n\n## Two Tiers\nActual AI answer.",
+      selected
+    );
+    assert.equal(cleaned, "## Two Tiers\nActual AI answer.");
+
+    const res = insertVisualsIntoMarkdown(md, [
+      {
+        concept: "UT Model",
+        anchorSnippet: selected,
+        calloutType: "INFO",
+        calloutTitle: "Google AI Mode: UT Model",
+        calloutBody: cleaned,
+        widthPx: 420,
+        includeCaptions: false,
+      },
+    ]);
+
+    const secondLineIdx = res.content.indexOf("for special regions.");
+    const calloutIdx = res.content.indexOf("> [!INFO]- Google AI Mode: UT Model");
+    assert.ok(calloutIdx > secondLineIdx, "Callout must appear AFTER the final line of the multi-line selection");
+  });
+
   it("slugifies filenames and infers extensions cleanly", () => {
     assert.equal(slugifyFilename("Treaty of Westphalia (1648)!"), "treaty-of-westphalia-1648");
     assert.equal(inferExtensionFromUrlOrMime("https://upload.wikimedia.org/a/b/Pic.PNG?width=800"), "png");

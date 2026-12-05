@@ -10,7 +10,7 @@ import {
 } from "./inserter";
 import { discoverSharedApiKeys, mergeKeysWithShared } from "./key-importer";
 import { VisualPreviewModal } from "./modal";
-import { cleanSelectionQuery, FloatingVisualPill, type PillAnchorRect, type VisualPillAction } from "./selection-pill";
+import { cleanExtractedAiModeText, cleanSelectionQuery, FloatingVisualPill, type PillAnchorRect, type VisualPillAction } from "./selection-pill";
 import { VisualNoteIllustratorSettingTab } from "./settings";
 import { type SidebarGoogleMode, type SidebarQueryGroup, VISUAL_SIDEBAR_VIEW_TYPE, VisualGoogleSidebarView } from "./sidebar-view";
 import {
@@ -561,7 +561,12 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
     }
 
     const anchorText = this.lastSelection?.text;
-    const preview = (anchorText || queryHint || "Google AI Mode").replace(/\s+/g, " ").trim();
+    const cleanedBody = cleanExtractedAiModeText(aiText, anchorText || queryHint);
+    const preview = (anchorText || queryHint || "Google AI Mode")
+      .replace(/^[#>*\s`-]+/, "")
+      .replace(/[*_`]/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
     const shortLabel = preview.length > 48 ? `${preview.slice(0, 48)}…` : preview;
 
     await this.app.vault.process(targetFile, (current) => {
@@ -571,7 +576,7 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
           anchorSnippet: anchorText,
           calloutType: "INFO",
           calloutTitle: `Google AI Mode: ${shortLabel}`,
-          calloutBody: aiText,
+          calloutBody: cleanedBody || aiText,
           widthPx: this.settings.imageWidthPx,
           includeCaptions: false,
         },
