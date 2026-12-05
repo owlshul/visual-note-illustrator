@@ -52,6 +52,69 @@ interface ElectronWebviewElement extends HTMLElement {
 
 export type SidebarGoogleMode = "images" | "ai-mode" | "grid";
 
+const WEBVIEW_NODE_TO_MD_SOURCE = `
+function nodeToMd(node) {
+  if (!node) return "";
+  if (node.nodeType === 3) {
+    return node.nodeValue.replace(/\\s+/g, " ");
+  }
+  if (node.nodeType !== 1) return "";
+  const tag = node.tagName;
+  if (/^(SCRIPT|STYLE|NOSCRIPT|SVG|PATH|NAV|HEADER|FOOTER|BUTTON|INPUT|TEXTAREA)$/.test(tag)) {
+    return "";
+  }
+  if (node.getAttribute && (node.getAttribute("aria-hidden") === "true" || node.getAttribute("data-vni-note-btn") === "1")) {
+    return "";
+  }
+
+  if (tag === "BR") return "\\n";
+  if (tag === "HR") return "\\n---\\n";
+
+  if (tag === "TABLE") {
+    const rows = Array.from(node.querySelectorAll("tr")).map((tr) =>
+      Array.from(tr.querySelectorAll("th, td")).map((cell) =>
+        Array.from(cell.childNodes).map(nodeToMd).join("").replace(/\\s+/g, " ").replace(/\\|/g, "\\\\|").trim()
+      )
+    ).filter((r) => r.length > 0);
+    if (rows.length === 0) return "";
+    const colCount = Math.max(...rows.map((r) => r.length));
+    const pad = (r) => Array.from({ length: colCount }, (_, i) => r[i] || "");
+    const head = pad(rows[0]);
+    const sep = head.map(() => "---");
+    const lines = [
+      "| " + head.join(" | ") + " |",
+      "| " + sep.join(" | ") + " |",
+      ...rows.slice(1).map((r) => "| " + pad(r).join(" | ") + " |"),
+    ];
+    return "\\n\\n" + lines.join("\\n") + "\\n\\n";
+  }
+
+  const inner = Array.from(node.childNodes).map(nodeToMd).join("");
+  const trimmed = inner.trim();
+  if (!trimmed) return "";
+
+  if (/^H[1-6]$/.test(tag)) {
+    const lvl = Math.min(6, Math.max(3, Number(tag[1]) + 1));
+    return "\\n\\n" + "#".repeat(lvl) + " " + trimmed + "\\n\\n";
+  }
+  if (tag === "STRONG" || tag === "B") return "**" + trimmed + "**";
+  if (tag === "EM" || tag === "I") return "*" + trimmed + "*";
+  if (tag === "CODE") return "\`" + trimmed + "\`";
+  if (tag === "PRE") return "\\n\\n\`\`\`\\n" + trimmed + "\\n\`\`\`\\n\\n";
+  if (tag === "LI") {
+    const parentTag = node.parentElement ? node.parentElement.tagName : "UL";
+    const prefix = parentTag === "OL" ? "1. " : "- ";
+    return "\\n" + prefix + trimmed.replace(/\\n+/g, " ");
+  }
+  if (tag === "UL" || tag === "OL") return "\\n" + inner.trim() + "\\n";
+  if (tag === "P" || tag === "BLOCKQUOTE") return "\\n\\n" + trimmed + "\\n\\n";
+  if (tag === "DIV" || tag === "SECTION" || tag === "ARTICLE") {
+    return inner.includes("\\n") ? inner : "\\n" + trimmed;
+  }
+  return inner;
+}
+`;
+
 export function buildGoogleImagesUrl(query: string): string {
   const q = query.trim();
   return `https://www.google.com/search?udm=2&q=${encodeURIComponent(q)}`;
@@ -689,66 +752,7 @@ export class VisualGoogleSidebarView extends ItemView {
     if (!this.webviewEl?.executeJavaScript) return "";
     try {
       const script = `(() => {
-        function nodeToMd(node) {
-          if (!node) return "";
-          if (node.nodeType === 3) {
-            return node.nodeValue.replace(/\\s+/g, " ");
-          }
-          if (node.nodeType !== 1) return "";
-          const tag = node.tagName;
-          if (/^(SCRIPT|STYLE|NOSCRIPT|SVG|PATH|NAV|HEADER|FOOTER|BUTTON|INPUT|TEXTAREA)$/.test(tag)) {
-            return "";
-          }
-          if (node.getAttribute && node.getAttribute("aria-hidden") === "true") {
-            return "";
-          }
-
-          if (tag === "BR") return "\\n";
-          if (tag === "HR") return "\\n---\\n";
-
-          if (tag === "TABLE") {
-            const rows = Array.from(node.querySelectorAll("tr")).map((tr) =>
-              Array.from(tr.querySelectorAll("th, td")).map((cell) =>
-                Array.from(cell.childNodes).map(nodeToMd).join("").replace(/\\s+/g, " ").replace(/\\|/g, "\\\\|").trim()
-              )
-            ).filter((r) => r.length > 0);
-            if (rows.length === 0) return "";
-            const colCount = Math.max(...rows.map((r) => r.length));
-            const pad = (r) => Array.from({ length: colCount }, (_, i) => r[i] || "");
-            const head = pad(rows[0]);
-            const sep = head.map(() => "---");
-            const lines = [
-              "| " + head.join(" | ") + " |",
-              "| " + sep.join(" | ") + " |",
-              ...rows.slice(1).map((r) => "| " + pad(r).join(" | ") + " |"),
-            ];
-            return "\\n\\n" + lines.join("\\n") + "\\n\\n";
-          }
-
-          const inner = Array.from(node.childNodes).map(nodeToMd).join("");
-          const trimmed = inner.trim();
-          if (!trimmed) return "";
-
-          if (/^H[1-6]$/.test(tag)) {
-            const lvl = Math.min(6, Math.max(3, Number(tag[1]) + 1));
-            return "\\n\\n" + "#".repeat(lvl) + " " + trimmed + "\\n\\n";
-          }
-          if (tag === "STRONG" || tag === "B") return "**" + trimmed + "**";
-          if (tag === "EM" || tag === "I") return "*" + trimmed + "*";
-          if (tag === "CODE") return "\`" + trimmed + "\`";
-          if (tag === "PRE") return "\\n\\n\`\`\`\\n" + trimmed + "\\n\`\`\`\\n\\n";
-          if (tag === "LI") {
-            const parentTag = node.parentElement ? node.parentElement.tagName : "UL";
-            const prefix = parentTag === "OL" ? "1. " : "- ";
-            return "\\n" + prefix + trimmed.replace(/\\n+/g, " ");
-          }
-          if (tag === "UL" || tag === "OL") return "\\n" + inner.trim() + "\\n";
-          if (tag === "P" || tag === "BLOCKQUOTE") return "\\n\\n" + trimmed + "\\n\\n";
-          if (tag === "DIV" || tag === "SECTION" || tag === "ARTICLE") {
-            return inner.includes("\\n") ? inner : "\\n" + trimmed;
-          }
-          return inner;
-        }
+        ${WEBVIEW_NODE_TO_MD_SOURCE}
 
         const sel = window.getSelection ? window.getSelection() : null;
         if (sel && !sel.isCollapsed && sel.toString().trim().length >= 10 && sel.rangeCount > 0) {
@@ -773,6 +777,92 @@ export class VisualGoogleSidebarView extends ItemView {
       return cleanExtractedAiModeText(result);
     } catch {
       return "";
+    }
+  }
+
+  private async injectAiModeNoteButtons(): Promise<void> {
+    if (this.activeTab !== "ai-mode" || !this.webviewEl?.executeJavaScript) return;
+    try {
+      const script = `(() => {
+        ${WEBVIEW_NODE_TO_MD_SOURCE}
+
+        const MAIN_SEL = '[role="main"], #search, body';
+        const GOOD_SEL = 'button[aria-label*="Good response" i], button[aria-label*="Thumbs up" i], [role="button"][aria-label*="Good response" i], [role="button"][aria-label*="Thumbs up" i]';
+        const COPY_SEL = 'button[aria-label*="Copy" i], [role="button"][aria-label*="Copy" i]';
+
+        function findTurnRoot(bar, matchSel) {
+          const mainRoot = document.querySelector(MAIN_SEL) || document.body;
+          let cur = bar;
+          let best = bar.parentElement || bar;
+          while (cur && cur !== mainRoot && cur !== document.body) {
+            const matches = cur.querySelectorAll(matchSel).length;
+            if (matches === 1) {
+              best = cur;
+              cur = cur.parentElement;
+            } else {
+              break;
+            }
+          }
+          return best;
+        }
+
+        function attachButtons() {
+          const mainRoot = document.querySelector(MAIN_SEL) || document.body;
+          if (!mainRoot) return;
+
+          let anchors = Array.from(mainRoot.querySelectorAll(GOOD_SEL));
+          let matchSel = GOOD_SEL;
+          if (anchors.length === 0) {
+            anchors = Array.from(mainRoot.querySelectorAll(COPY_SEL)).filter((el) => {
+              const parent = el.parentElement;
+              return parent && parent.querySelectorAll('button, [role="button"]').length >= 2;
+            });
+            matchSel = COPY_SEL;
+          }
+
+          for (const anchor of anchors) {
+            const bar = anchor.parentElement;
+            if (!bar || bar.querySelector('[data-vni-note-btn="1"]')) continue;
+
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.textContent = "+ Note";
+            btn.setAttribute("data-vni-note-btn", "1");
+            btn.title = "Insert this AI response as a collapsed note below your selection";
+            btn.style.cssText =
+              "margin-left:6px;padding:3px 10px;border-radius:999px;border:1px solid rgba(138,180,248,0.45);background:rgba(138,180,248,0.14);color:inherit;font-size:12px;font-weight:500;line-height:1.4;cursor:pointer;display:inline-flex;align-items:center;vertical-align:middle;";
+
+            btn.addEventListener("click", (e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              const turnRoot = findTurnRoot(bar, matchSel);
+              const md = nodeToMd(turnRoot).replace(/\\n{3,}/g, "\\n\\n").trim();
+              if (!md) return;
+              console.log("__VNI_ADD_NOTE__:" + JSON.stringify({ text: md.slice(0, 12000) }));
+              btn.textContent = "✓ Added";
+              window.setTimeout(() => {
+                btn.textContent = "+ Note";
+              }, 1600);
+            });
+
+            bar.appendChild(btn);
+          }
+        }
+
+        attachButtons();
+        if (!window.__vniNoteButtonsObserver) {
+          let timer = null;
+          const obs = new MutationObserver(() => {
+            if (timer) window.clearTimeout(timer);
+            timer = window.setTimeout(attachButtons, 280);
+          });
+          obs.observe(document.body, { childList: true, subtree: true });
+          window.__vniNoteButtonsObserver = obs;
+        }
+      })()`;
+      await this.webviewEl.executeJavaScript(script, false);
+    } catch {
+      // Webview may still be navigating
     }
   }
 
@@ -806,6 +896,32 @@ export class VisualGoogleSidebarView extends ItemView {
       wv.setAttribute("allowpopups", "");
       wv.setAttribute("partition", "persist:vni-google");
       wv.src = targetUrl;
+
+      wv.addEventListener("did-finish-load", () => {
+        if (this.activeTab === "ai-mode") {
+          void this.injectAiModeNoteButtons();
+        }
+      });
+
+      wv.addEventListener("did-navigate-in-page", () => {
+        if (this.activeTab === "ai-mode") {
+          void this.injectAiModeNoteButtons();
+        }
+      });
+
+      wv.addEventListener("console-message", (evt: Event & { message?: string }) => {
+        const msg = evt.message || "";
+        if (!msg.startsWith("__VNI_ADD_NOTE__:") || this.activeTab !== "ai-mode") return;
+        try {
+          const payload = JSON.parse(msg.slice("__VNI_ADD_NOTE__:".length)) as { text?: string };
+          const cleaned = cleanExtractedAiModeText(payload.text || "");
+          if (cleaned) {
+            void this.callbacks.onInsertAiText(cleaned, this.currentQuery);
+          }
+        } catch {
+          // Ignore malformed payload
+        }
+      });
 
       wv.addEventListener("did-fail-load", (evt: Event & { errorCode?: number }) => {
         // Ignore sub-frame cancellations (-3)
