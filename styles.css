@@ -1012,8 +1012,13 @@
   font-size: 13px;
   line-height: 1.45;
   color: var(--text-normal);
-  max-height: 140px;
-  overflow-y: auto;
+}
+
+.vni-sb-staged-preview {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .vni-sb-staged-hint {

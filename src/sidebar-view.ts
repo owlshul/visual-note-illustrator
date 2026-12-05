@@ -88,6 +88,7 @@ export class VisualGoogleSidebarView extends ItemView {
   private webviewEl: ElectronWebviewElement | null = null;
   private webviewFailed = false;
   private gridSearchId = 0;
+  private stagedPreviewText = "";
 
   constructor(leaf: WorkspaceLeaf, callbacks: VisualSidebarCallbacks) {
     super(leaf);
@@ -285,7 +286,10 @@ export class VisualGoogleSidebarView extends ItemView {
       }
     });
     openExtBtn.addEventListener("click", () => {
-      const q = this.queryInputEl.value.trim() || this.currentQuery.trim() || "diagram";
+      const typed = this.queryInputEl.value.trim();
+      const q =
+        (typed && typed !== this.stagedPreviewText ? typed : this.currentQuery.trim()) ||
+        "diagram";
       const url =
         this.activeTab === "ai-mode" ? buildGoogleAiModeUrl(q) : buildGoogleImagesUrl(q);
       window.open(url, "_blank", "noopener,noreferrer");
@@ -294,8 +298,12 @@ export class VisualGoogleSidebarView extends ItemView {
     this.queryInputEl.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
         e.preventDefault();
-        const q = this.queryInputEl.value.trim();
-        if (q) this.searchQuery(q);
+        const typed = this.queryInputEl.value.trim();
+        if (typed) {
+          const target = typed === this.stagedPreviewText ? this.currentQuery : typed;
+          this.stagedPreviewText = "";
+          this.searchQuery(target);
+        }
       }
     });
 
@@ -325,10 +333,24 @@ export class VisualGoogleSidebarView extends ItemView {
     this.renderQuickTagChips();
   }
 
+  private formatInputDisplay(fullText: string): string {
+    const words = fullText.trim().split(/\s+/).filter(Boolean);
+    if (words.length <= 10) return fullText.trim();
+    return `${words.slice(0, 8).join(" ")}… (${words.length}w)`;
+  }
+
+  private resolveBaseQueryForTagToggle(): string {
+    const typed = this.queryInputEl?.value.trim() ?? "";
+    if (!typed || typed === this.stagedPreviewText) {
+      return this.currentQuery.trim();
+    }
+    return typed;
+  }
+
   private renderQuickTagChips(): void {
     if (!this.modWrapEl) return;
     this.modWrapEl.empty();
-    const curQuery = this.queryInputEl?.value.trim() ?? this.currentQuery;
+    const curQuery = this.resolveBaseQueryForTagToggle();
     const settings = this.callbacks.getSettings();
 
     if (this.activeTab === "ai-mode") {
@@ -341,13 +363,14 @@ export class VisualGoogleSidebarView extends ItemView {
           attr: { type: "button", title: tag.prompt },
         });
         btn.addEventListener("click", () => {
-          const cur = this.queryInputEl.value.trim();
+          const cur = this.resolveBaseQueryForTagToggle();
           const { next } = toggleQueryFragment(cur, tag.prompt);
-          this.queryInputEl.value = next;
           if (next) {
             this.searchQuery(next);
           } else {
             this.currentQuery = "";
+            this.stagedPreviewText = "";
+            if (this.queryInputEl) this.queryInputEl.value = "";
             this.renderQuickTagChips();
           }
         });
@@ -362,13 +385,14 @@ export class VisualGoogleSidebarView extends ItemView {
           attr: { type: "button" },
         });
         btn.addEventListener("click", () => {
-          const cur = this.queryInputEl.value.trim();
+          const cur = this.resolveBaseQueryForTagToggle();
           const { next } = toggleQueryFragment(cur, chip);
-          this.queryInputEl.value = next;
           if (next) {
             this.searchQuery(next);
           } else {
             this.currentQuery = "";
+            this.stagedPreviewText = "";
+            if (this.queryInputEl) this.queryInputEl.value = "";
             this.renderQuickTagChips();
           }
         });
@@ -426,8 +450,10 @@ export class VisualGoogleSidebarView extends ItemView {
       this.activeTab = modeOverride;
       this.syncTabUi();
     }
+    const preview = this.formatInputDisplay(clean);
+    this.stagedPreviewText = preview;
     if (this.queryInputEl) {
-      this.queryInputEl.value = clean;
+      this.queryInputEl.value = preview;
     }
     this.highlightActiveQueryChip();
     this.renderQuickTagChips();
@@ -443,11 +469,12 @@ export class VisualGoogleSidebarView extends ItemView {
     if (!this.googlePaneEl) return;
     this.webviewEl = null;
     this.googlePaneEl.empty();
+    const words = query.split(/\s+/).filter(Boolean).length;
     const box = this.googlePaneEl.createDiv({ cls: "vni-sb-staged-box" });
-    box.createDiv({ text: "Selected text ready", cls: "vni-sb-staged-label" });
-    box.createDiv({ text: `“${query}”`, cls: "vni-sb-staged-quote" });
+    box.createDiv({ text: `Selected text ready (${words} words)`, cls: "vni-sb-staged-label" });
+    box.createDiv({ text: `“${query}”`, cls: "vni-sb-staged-quote vni-sb-staged-preview" });
     box.createDiv({
-      text: "Tap any prompt tag above (ELI5, Examples, UPSC…) to search with it, or run as-is:",
+      text: "Full selection will be sent. Tap any prompt tag above (ELI5, Examples, UPSC…) or run as-is:",
       cls: "vni-sb-staged-hint",
     });
     const goBtn = box.createEl("button", {
@@ -456,9 +483,9 @@ export class VisualGoogleSidebarView extends ItemView {
       attr: { type: "button" },
     });
     goBtn.addEventListener("click", () => {
-      const latest = this.queryInputEl?.value.trim() || query;
-      if (latest) {
-        this.searchQuery(latest, undefined, "ai-mode");
+      const target = this.resolveBaseQueryForTagToggle() || query;
+      if (target) {
+        this.searchQuery(target, undefined, "ai-mode");
       }
     });
   }
@@ -474,8 +501,10 @@ export class VisualGoogleSidebarView extends ItemView {
     if (sourceGroup) {
       this.activeGroup = sourceGroup;
     }
+    const display = this.formatInputDisplay(clean);
+    this.stagedPreviewText = display;
     if (this.queryInputEl) {
-      this.queryInputEl.value = clean;
+      this.queryInputEl.value = display;
     }
     this.highlightActiveQueryChip();
     this.renderQuickTagChips();

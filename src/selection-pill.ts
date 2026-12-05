@@ -5,16 +5,17 @@ export interface PillAnchorRect {
   bottom: number;
 }
 
-export function cleanSelectionQuery(rawText: string, suffix: string): string {
-  const cleaned = rawText
+export function cleanSelectionQuery(rawText: string, suffix: string, maxWords = 12): string {
+  const words = rawText
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
     .replace(/^\s*(?:#{1,6}|[-*+]|\d+[.)])\s+/gm, "")
     .replace(/[*_=~`#>|[\]]+/g, " ")
     .replace(/\s+/g, " ")
     .trim()
     .split(" ")
-    .slice(0, 12)
-    .join(" ");
+    .filter(Boolean);
+
+  const cleaned = (maxWords > 0 ? words.slice(0, maxWords) : words).join(" ");
 
   if (!cleaned) return "";
   const trimmedSuffix = suffix.trim();

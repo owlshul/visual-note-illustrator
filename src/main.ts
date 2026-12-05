@@ -358,9 +358,9 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
     if (!view || !trimmed) return;
 
     if (action === "ai-mode") {
-      // Stage selected text in AI Mode without searching yet so user can tap a prompt tag first
-      const directQuery = cleanSelectionQuery(trimmed, "");
-      view.stageQuery(directQuery || trimmed, "ai-mode");
+      // Preserve the ENTIRE selected text (maxWords = 0) and stage it in AI Mode
+      const fullClean = cleanSelectionQuery(trimmed, "", 0);
+      view.stageQuery(fullClean || trimmed, "ai-mode");
       return;
     }
 

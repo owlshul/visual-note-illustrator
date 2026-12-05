@@ -244,6 +244,8 @@ describe("inserter", () => {
       cleanSelectionQuery("- [Federalism Diagram](https://a.b) visual chart", "visual"),
       "Federalism Diagram visual chart"
     );
+    const longPara = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen";
+    assert.equal(cleanSelectionQuery(longPara, "", 0), longPara);
   });
 
   it("inserts after a closing fenced code block instead of splitting an open ASCII diagram fence", () => {
