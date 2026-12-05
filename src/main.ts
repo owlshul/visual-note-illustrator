@@ -10,7 +10,7 @@ import {
 } from "./inserter";
 import { discoverSharedApiKeys, mergeKeysWithShared } from "./key-importer";
 import { VisualPreviewModal } from "./modal";
-import { cleanSelectionQuery, FloatingVisualPill, type PillAnchorRect } from "./selection-pill";
+import { cleanSelectionQuery, FloatingVisualPill, type PillAnchorRect, type VisualPillAction } from "./selection-pill";
 import { VisualNoteIllustratorSettingTab } from "./settings";
 import { type SidebarQueryGroup, VISUAL_SIDEBAR_VIEW_TYPE, VisualGoogleSidebarView } from "./sidebar-view";
 import {
@@ -114,15 +114,24 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
       name: "Open Google Images Sidebar (for selection)",
       callback: () => {
         const sel = this.captureSelection()?.text ?? "";
-        void this.openSidebarForSelection(sel);
+        void this.openSidebarForSelection(sel, "images");
       },
     });
 
-    this.pill = new FloatingVisualPill(() => {
+    this.addCommand({
+      id: "open-google-aimode-sidebar",
+      name: "Open Google AI Mode Sidebar (for selection)",
+      callback: () => {
+        const sel = this.captureSelection()?.text ?? "";
+        void this.openSidebarForSelection(sel, "ai-mode");
+      },
+    });
+
+    this.pill = new FloatingVisualPill((action: VisualPillAction) => {
       const captured = this.captureSelection() ?? this.lastSelection;
       if (captured?.text) {
         this.lastSelection = captured;
-        void this.openSidebarForSelection(captured.text);
+        void this.openSidebarForSelection(captured.text, action);
       }
     });
 
@@ -137,7 +146,17 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
             .onClick(() => {
               const view = this.app.workspace.getActiveViewOfType(MarkdownView);
               this.lastSelection = { text: sel, file: view?.file ?? this.lastMarkdownFile };
-              void this.openSidebarForSelection(sel);
+              void this.openSidebarForSelection(sel, "images");
+            });
+        });
+        menu.addItem((item) => {
+          item
+            .setTitle("Search Google AI Mode in Sidebar")
+            .setIcon("search")
+            .onClick(() => {
+              const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+              this.lastSelection = { text: sel, file: view?.file ?? this.lastMarkdownFile };
+              void this.openSidebarForSelection(sel, "ai-mode");
             });
         });
       })
@@ -308,16 +327,26 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
     }
   }
 
-  async openSidebarForSelection(rawText: string): Promise<void> {
+  async openSidebarForSelection(
+    rawText: string,
+    action: VisualPillAction = "images"
+  ): Promise<void> {
     const trimmed = rawText.trim();
     const view = await this.getOrOpenSidebarView();
     if (!view || !trimmed) return;
+
+    if (action === "ai-mode") {
+      // Send clean selected text directly to Google AI Mode (no "visual" suffix)
+      const directQuery = cleanSelectionQuery(trimmed, "");
+      view.searchQuery(directQuery || trimmed, undefined, "ai-mode");
+      return;
+    }
 
     const wordCount = trimmed.split(/\s+/).filter(Boolean).length;
     const fallbackQuery = cleanSelectionQuery(trimmed, this.settings.quickSearchSuffix);
 
     if (wordCount <= 7) {
-      view.searchQuery(fallbackQuery);
+      view.searchQuery(fallbackQuery, undefined, Platform.isDesktopApp ? "images" : "grid");
       return;
     }
 
@@ -326,7 +355,8 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
       this.lastSelection?.file ??
       this.app.workspace.getActiveViewOfType(MarkdownView)?.file ??
       this.lastMarkdownFile;
-    view.setAiLoading("Extracting crisp Google Image queries from your paragraph...");
+    view.setMode(Platform.isDesktopApp ? "images" : "grid", false);
+    view.setAiLoading("Extracting image queries from paragraph...");
     try {
       const keys = await this.getEffectiveKeys();
       const queries = await distillSelectionToQueries(
@@ -353,7 +383,7 @@ export default class VisualNoteIllustratorPlugin extends Plugin {
     } catch {
       // Fall back to direct trimmed query
     }
-    view.searchQuery(fallbackQuery);
+    view.searchQuery(fallbackQuery, undefined, Platform.isDesktopApp ? "images" : "grid");
   }
 
   private async extractSidebarNoteQueries(): Promise<SidebarQueryGroup[]> {

@@ -44,26 +44,34 @@ interface ElectronWebviewElement extends HTMLElement {
   loadURL?: (url: string) => Promise<void> | void;
 }
 
+export type SidebarGoogleMode = "images" | "ai-mode" | "grid";
+
 export function buildGoogleImagesUrl(query: string): string {
   const q = query.trim();
   return `https://www.google.com/search?udm=2&q=${encodeURIComponent(q)}`;
 }
 
+export function buildGoogleAiModeUrl(query: string): string {
+  const q = query.trim();
+  return `https://www.google.com/search?udm=50&q=${encodeURIComponent(q)}`;
+}
+
 /**
- * Right-sidebar view hosting real Google Images (via Desktop webview) alongside
- * a cross-platform Quick Grid that inserts directly into the active note.
+ * Calm right-sidebar browser hosting Google Images, Google AI Mode, and Quick Insert Grid.
  */
 export class VisualGoogleSidebarView extends ItemView {
   private readonly callbacks: VisualSidebarCallbacks;
   private currentQuery = "";
-  private activeTab: "google" | "grid" = Platform.isDesktopApp ? "google" : "grid";
+  private activeTab: SidebarGoogleMode = Platform.isDesktopApp ? "images" : "grid";
 
   private queryInputEl!: HTMLInputElement;
   private googlePaneEl!: HTMLDivElement;
   private gridPaneEl!: HTMLDivElement;
-  private tabGoogleBtn!: HTMLButtonElement;
+  private tabImagesBtn!: HTMLButtonElement;
+  private tabAiModeBtn!: HTMLButtonElement;
   private tabGridBtn!: HTMLButtonElement;
   private navButtonsWrap!: HTMLDivElement;
+  private modifiersEl!: HTMLDivElement;
   private aiTrayEl!: HTMLDivElement;
   private aiListEl!: HTMLDivElement;
   private aiTrayCollapsed = false;
@@ -84,11 +92,11 @@ export class VisualGoogleSidebarView extends ItemView {
   }
 
   getDisplayText(): string {
-    return "Google Images";
+    return "Google";
   }
 
   getIcon(): string {
-    return "image";
+    return "search";
   }
 
   async onOpen(): Promise<void> {
@@ -96,7 +104,7 @@ export class VisualGoogleSidebarView extends ItemView {
     root.empty();
     root.addClass("vni-sidebar-root");
 
-    // Header & search controls
+    // Clean, minimal browser header
     const header = root.createDiv({ cls: "vni-sidebar-header" });
     const searchRow = header.createDiv({ cls: "vni-sidebar-search-row" });
 
@@ -119,32 +127,46 @@ export class VisualGoogleSidebarView extends ItemView {
 
     this.queryInputEl = searchRow.createEl("input", {
       type: "text",
-      placeholder: "Select text in note or type topic...",
+      placeholder: "Search Google or select text...",
       cls: "vni-sidebar-query",
     });
     this.queryInputEl.value = this.currentQuery;
 
-    const goBtn = searchRow.createEl("button", {
-      text: "Go",
-      cls: "mod-cta vni-sb-go-btn",
-      attr: { type: "button" },
-    });
-
     const openExtBtn = searchRow.createEl("button", {
       text: "↗",
       cls: "vni-sb-icon-btn",
-      attr: { title: "Open in system browser", type: "button" },
+      attr: { title: "Open in browser", type: "button" },
     });
 
-    // Quick suffix modifier chips + AI Extract Note Queries button
-    const chipRow = header.createDiv({ cls: "vni-sidebar-chips" });
-    const extractBtn = chipRow.createEl("button", {
-      text: "✨ Scan Note",
-      cls: "vni-sb-chip vni-sb-ai-btn",
-      attr: { title: "Extract clickable Google Image queries from active note", type: "button" },
+    // Segmented mode bar: Images | AI Mode | Quick Grid
+    const tabRow = header.createDiv({ cls: "vni-sidebar-tabs" });
+    this.tabImagesBtn = tabRow.createEl("button", {
+      text: "Images",
+      cls: "vni-sb-tab",
+      attr: { type: "button" },
     });
-    for (const chip of ["visual", "diagram", "flowchart", "portrait", "UPSC"]) {
-      const btn = chipRow.createEl("button", {
+    this.tabAiModeBtn = tabRow.createEl("button", {
+      text: "AI Mode",
+      cls: "vni-sb-tab",
+      attr: { type: "button" },
+    });
+    this.tabGridBtn = tabRow.createEl("button", {
+      text: "Quick Grid",
+      cls: "vni-sb-tab",
+      attr: { type: "button" },
+    });
+
+    // Subtle secondary utility row
+    this.modifiersEl = header.createDiv({ cls: "vni-sidebar-subbar" });
+    const extractBtn = this.modifiersEl.createEl("button", {
+      text: "Scan note",
+      cls: "vni-sb-subtle-btn",
+      attr: { title: "Extract topic queries from active note", type: "button" },
+    });
+
+    const modWrap = this.modifiersEl.createDiv({ cls: "vni-sidebar-chips" });
+    for (const chip of ["visual", "diagram", "flowchart", "portrait"]) {
+      const btn = modWrap.createEl("button", {
         text: `+ ${chip}`,
         cls: "vni-sb-chip",
         attr: { type: "button" },
@@ -158,11 +180,11 @@ export class VisualGoogleSidebarView extends ItemView {
       });
     }
 
-    // Collapsible AI extracted queries & section-jump tray
+    // Collapsible Note Topics tray (hidden until used)
     this.aiTrayEl = header.createDiv({ cls: "vni-sb-ai-tray" });
     this.aiTrayEl.style.display = "none";
     const trayTop = this.aiTrayEl.createDiv({ cls: "vni-sb-ai-tray-top" });
-    trayTop.createEl("span", { text: "AI Visual Queries", cls: "vni-sb-ai-heading" });
+    trayTop.createEl("span", { text: "Note Topics", cls: "vni-sb-ai-heading" });
     const trayBtns = trayTop.createDiv({ cls: "vni-sb-ai-tray-btns" });
     this.aiCollapseBtn = trayBtns.createEl("button", {
       text: "Hide",
@@ -172,7 +194,7 @@ export class VisualGoogleSidebarView extends ItemView {
     const clearAiBtn = trayBtns.createEl("button", {
       text: "✕",
       cls: "vni-sb-mini-link",
-      attr: { title: "Clear queries", type: "button" },
+      attr: { title: "Clear topics", type: "button" },
     });
     this.aiListEl = this.aiTrayEl.createDiv({ cls: "vni-sb-ai-list" });
 
@@ -191,7 +213,7 @@ export class VisualGoogleSidebarView extends ItemView {
       extractBtn.disabled = true;
       const orig = extractBtn.textContent;
       extractBtn.textContent = "Scanning...";
-      this.setAiLoading("Extracting visual topics & Google queries from note...");
+      this.setAiLoading("Extracting topics from note...");
       try {
         const groups = await this.callbacks.onExtractNoteQueries();
         this.setQueryGroups(groups, true);
@@ -202,19 +224,6 @@ export class VisualGoogleSidebarView extends ItemView {
         extractBtn.disabled = false;
         extractBtn.textContent = orig;
       }
-    });
-
-    // Tabs: Live Google Images (Desktop) vs Quick Grid (Desktop + iPad)
-    const tabRow = header.createDiv({ cls: "vni-sidebar-tabs" });
-    this.tabGoogleBtn = tabRow.createEl("button", {
-      text: "Google Images",
-      cls: "vni-sb-tab",
-      attr: { type: "button" },
-    });
-    this.tabGridBtn = tabRow.createEl("button", {
-      text: "Quick Insert Grid",
-      cls: "vni-sb-tab",
-      attr: { type: "button" },
     });
 
     const body = root.createDiv({ cls: "vni-sidebar-body" });
@@ -228,7 +237,7 @@ export class VisualGoogleSidebarView extends ItemView {
       if (this.webviewEl?.canGoForward?.()) this.webviewEl.goForward?.();
     });
     reloadBtn.addEventListener("click", () => {
-      if (this.activeTab === "google" && this.webviewEl?.reload) {
+      if (this.activeTab !== "grid" && this.webviewEl?.reload) {
         this.webviewEl.reload();
       } else if (this.currentQuery.trim()) {
         void this.loadQuickGrid(this.currentQuery);
@@ -236,30 +245,27 @@ export class VisualGoogleSidebarView extends ItemView {
     });
     openExtBtn.addEventListener("click", () => {
       const q = this.queryInputEl.value.trim() || this.currentQuery.trim() || "diagram";
-      window.open(buildGoogleImagesUrl(q), "_blank", "noopener,noreferrer");
+      const url =
+        this.activeTab === "ai-mode" ? buildGoogleAiModeUrl(q) : buildGoogleImagesUrl(q);
+      window.open(url, "_blank", "noopener,noreferrer");
     });
 
-    const triggerInputSearch = () => {
-      const q = this.queryInputEl.value.trim();
-      if (q) this.searchQuery(q);
-    };
-    goBtn.addEventListener("click", triggerInputSearch);
     this.queryInputEl.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
         e.preventDefault();
-        triggerInputSearch();
+        const q = this.queryInputEl.value.trim();
+        if (q) this.searchQuery(q);
       }
     });
 
-    this.tabGoogleBtn.addEventListener("click", () => {
-      this.activeTab = "google";
-      this.syncTabUi();
-      if (this.currentQuery) this.loadGoogleWebview(this.currentQuery);
+    this.tabImagesBtn.addEventListener("click", () => {
+      this.setMode("images", true);
+    });
+    this.tabAiModeBtn.addEventListener("click", () => {
+      this.setMode("ai-mode", true);
     });
     this.tabGridBtn.addEventListener("click", () => {
-      this.activeTab = "grid";
-      this.syncTabUi();
-      if (this.currentQuery) void this.loadQuickGrid(this.currentQuery);
+      this.setMode("grid", true);
     });
 
     this.syncTabUi();
@@ -274,10 +280,26 @@ export class VisualGoogleSidebarView extends ItemView {
     this.webviewEl = null;
   }
 
-  searchQuery(query: string, sourceGroup?: SidebarQueryGroup): void {
+  setMode(mode: SidebarGoogleMode, reloadCurrent = false): void {
+    this.activeTab = mode;
+    this.syncTabUi();
+    if (reloadCurrent && this.currentQuery) {
+      if (mode === "grid") {
+        void this.loadQuickGrid(this.currentQuery);
+      } else {
+        this.loadGoogleWebview(this.currentQuery);
+      }
+    }
+  }
+
+  searchQuery(query: string, sourceGroup?: SidebarQueryGroup, modeOverride?: SidebarGoogleMode): void {
     const clean = query.trim();
     if (!clean) return;
     this.currentQuery = clean;
+    if (modeOverride) {
+      this.activeTab = modeOverride;
+      this.syncTabUi();
+    }
     if (sourceGroup) {
       this.activeGroup = sourceGroup;
     }
@@ -286,10 +308,10 @@ export class VisualGoogleSidebarView extends ItemView {
     }
     this.highlightActiveQueryChip();
 
-    if (this.activeTab === "google") {
-      this.loadGoogleWebview(clean);
-    } else {
+    if (this.activeTab === "grid") {
       void this.loadQuickGrid(clean);
+    } else {
+      this.loadGoogleWebview(clean);
     }
   }
 
@@ -383,16 +405,20 @@ export class VisualGoogleSidebarView extends ItemView {
   }
 
   private syncTabUi(): void {
-    this.tabGoogleBtn?.toggleClass("is-active", this.activeTab === "google");
+    this.tabImagesBtn?.toggleClass("is-active", this.activeTab === "images");
+    this.tabAiModeBtn?.toggleClass("is-active", this.activeTab === "ai-mode");
     this.tabGridBtn?.toggleClass("is-active", this.activeTab === "grid");
     if (this.googlePaneEl) {
-      this.googlePaneEl.style.display = this.activeTab === "google" ? "flex" : "none";
+      this.googlePaneEl.style.display = this.activeTab !== "grid" ? "flex" : "none";
     }
     if (this.gridPaneEl) {
       this.gridPaneEl.style.display = this.activeTab === "grid" ? "flex" : "none";
     }
     if (this.navButtonsWrap) {
-      this.navButtonsWrap.style.display = this.activeTab === "google" ? "flex" : "none";
+      this.navButtonsWrap.style.display = this.activeTab !== "grid" ? "flex" : "none";
+    }
+    if (this.modifiersEl) {
+      this.modifiersEl.style.display = this.activeTab === "ai-mode" ? "none" : "flex";
     }
   }
 
@@ -400,7 +426,7 @@ export class VisualGoogleSidebarView extends ItemView {
     this.googlePaneEl.empty();
     const box = this.googlePaneEl.createDiv({ cls: "vni-sb-empty" });
     box.createEl("p", {
-      text: "Highlight any heading or phrase in your note and tap Images — Google Images opens right here.",
+      text: "Highlight any phrase and choose Images or AI Mode — or type a search above.",
     });
 
     this.gridPaneEl.empty();
@@ -410,7 +436,8 @@ export class VisualGoogleSidebarView extends ItemView {
   }
 
   private loadGoogleWebview(query: string): void {
-    const targetUrl = buildGoogleImagesUrl(query);
+    const targetUrl =
+      this.activeTab === "ai-mode" ? buildGoogleAiModeUrl(query) : buildGoogleImagesUrl(query);
 
     if (!Platform.isDesktopApp) {
       this.renderMobileGoogleFallback(targetUrl, query);

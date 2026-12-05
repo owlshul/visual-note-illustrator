@@ -563,14 +563,18 @@
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
 }
 
-/* Floating "Images" Pill (sits beside PlatoReader's Explain pill on text highlight) */
+/* Floating "Images | AI Mode" Pill (docks cleanly beside Explain into one segmented bar) */
 .vni-floating-pill {
   position: fixed;
   z-index: var(--layer-popover, 100);
+  display: inline-flex;
+  align-items: center;
   opacity: 0;
   pointer-events: none;
   transform: translateY(3px);
   transition: opacity 0.12s ease, transform 0.12s ease;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+  border-radius: 999px;
 }
 
 .vni-floating-pill.is-visible {
@@ -584,8 +588,7 @@
   align-items: center;
   justify-content: center;
   height: 28px;
-  padding: 0 13px;
-  border-radius: 999px;
+  padding: 0 11px;
   border: 1px solid var(--background-modifier-border);
   background: var(--background-primary);
   color: var(--text-normal);
@@ -593,8 +596,18 @@
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+  white-space: nowrap;
   transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.vni-floating-pill-btn:first-child {
+  border-radius: 999px 0 0 999px;
+  border-right: none;
+}
+
+.vni-floating-pill-btn:last-child {
+  border-radius: 0 999px 999px 0;
+  border-left: 1px solid var(--background-modifier-border);
 }
 
 .vni-floating-pill-btn:hover {
@@ -602,16 +615,23 @@
   border-color: var(--interactive-accent);
 }
 
-/* Segmented twin-pill look when docked flush beside PlatoReader's Explain pill */
+/* Segmented 3-button bar when docked flush beside PlatoReader's Explain pill */
 .plato-floating-pill.vni-plato-docked .plato-floating-pill-btn {
   border-radius: 999px 0 0 999px !important;
   border-right: none !important;
 }
 
-.vni-floating-pill.is-docked .vni-floating-pill-btn {
+.vni-floating-pill.is-docked {
   border-radius: 0 999px 999px 0;
+}
+
+.vni-floating-pill.is-docked .vni-floating-pill-btn:first-child {
+  border-radius: 0;
   border-left: 1px solid var(--background-modifier-border-hover, var(--background-modifier-border));
-  margin-left: 0;
+}
+
+.vni-floating-pill.is-docked .vni-floating-pill-btn:last-child {
+  border-radius: 0 999px 999px 0;
 }
 
 .vni-floating-pill.is-touch .vni-floating-pill-btn {
@@ -668,25 +688,51 @@
   font-size: var(--font-ui-small);
 }
 
+.vni-sidebar-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.vni-sb-subtle-btn {
+  font-size: 11px;
+  padding: 2px 8px;
+  height: 22px;
+  border-radius: 6px;
+  background: transparent;
+  border: 1px solid var(--background-modifier-border);
+  color: var(--text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.vni-sb-subtle-btn:hover {
+  color: var(--text-normal);
+  border-color: var(--background-modifier-border-hover);
+}
+
 .vni-sidebar-chips {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 4px;
 }
 
 .vni-sb-chip {
-  font-size: 11px;
-  padding: 2px 8px;
-  height: 22px;
+  font-size: 10.5px;
+  padding: 1px 7px;
+  height: 20px;
   border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  border: 1px solid var(--background-modifier-border);
   cursor: pointer;
 }
 
-.vni-sb-ai-btn {
-  background-color: var(--interactive-accent);
-  color: var(--text-on-accent);
-  border-color: var(--interactive-accent);
-  font-weight: 600;
+.vni-sb-chip:hover {
+  color: var(--text-normal);
+  border-color: var(--background-modifier-border-hover);
 }
 
 .vni-sb-ai-tray {
@@ -799,22 +845,30 @@
 
 .vni-sidebar-tabs {
   display: flex;
-  gap: 4px;
-  border-bottom: 1px solid var(--background-modifier-border);
-  padding-bottom: 6px;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 8px;
+  background-color: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
 }
 
 .vni-sb-tab {
   flex: 1;
-  font-size: var(--font-ui-smaller);
-  height: 26px;
+  font-size: 11.5px;
+  font-weight: 500;
+  height: 24px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  box-shadow: none;
   cursor: pointer;
 }
 
 .vni-sb-tab.is-active {
-  background-color: var(--interactive-accent);
-  color: var(--text-on-accent);
-  border-color: var(--interactive-accent);
+  background-color: var(--background-primary);
+  color: var(--text-normal);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
 }
 
 .vni-sidebar-body {

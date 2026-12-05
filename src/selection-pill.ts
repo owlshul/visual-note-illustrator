@@ -25,40 +25,52 @@ export function cleanSelectionQuery(rawText: string, suffix: string): string {
   return allPresent ? cleaned : `${cleaned} ${trimmedSuffix}`;
 }
 
+export type VisualPillAction = "images" | "ai-mode";
+
 export class FloatingVisualPill {
   private readonly el: HTMLDivElement;
-  private readonly button: HTMLButtonElement;
-  private readonly onTrigger: () => void;
+  private readonly imagesBtn: HTMLButtonElement;
+  private readonly aiModeBtn: HTMLButtonElement;
+  private readonly onTrigger: (action: VisualPillAction) => void;
   private visible = false;
   private lastTouchActivateAt = 0;
   private redockTimer: number | null = null;
   private dockedPlatoEl: HTMLElement | null = null;
 
-  constructor(onTrigger: () => void) {
+  constructor(onTrigger: (action: VisualPillAction) => void) {
     this.onTrigger = onTrigger;
 
     this.el = document.createElement("div");
     this.el.className = "vni-floating-pill";
     this.el.setAttribute("role", "dialog");
-    this.el.setAttribute("aria-label", "Search Images in Sidebar");
+    this.el.setAttribute("aria-label", "Google Images & AI Mode");
 
-    this.button = document.createElement("button");
-    this.button.type = "button";
-    this.button.className = "vni-floating-pill-btn";
-    this.button.textContent = "Images";
+    this.imagesBtn = this.makeSegmentButton("Images", "images");
+    this.aiModeBtn = this.makeSegmentButton("AI Mode", "ai-mode");
+
+    this.el.appendChild(this.imagesBtn);
+    this.el.appendChild(this.aiModeBtn);
+    document.body.appendChild(this.el);
+  }
+
+  private makeSegmentButton(label: string, action: VisualPillAction): HTMLButtonElement {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "vni-floating-pill-btn";
+    btn.textContent = label;
 
     const activate = () => {
       this.hide();
-      this.onTrigger();
+      this.onTrigger(action);
     };
 
     // Preserve active editor selection on click/tap
-    this.button.addEventListener("mousedown", (e) => {
+    btn.addEventListener("mousedown", (e) => {
       e.preventDefault();
       e.stopPropagation();
     });
 
-    this.button.addEventListener(
+    btn.addEventListener(
       "touchstart",
       (e) => {
         e.stopPropagation();
@@ -66,22 +78,21 @@ export class FloatingVisualPill {
       { passive: true }
     );
 
-    this.button.addEventListener("touchend", (e) => {
+    btn.addEventListener("touchend", (e) => {
       e.preventDefault();
       e.stopPropagation();
       this.lastTouchActivateAt = Date.now();
       activate();
     });
 
-    this.button.addEventListener("click", (e) => {
+    btn.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
       if (Date.now() - this.lastTouchActivateAt < 500) return;
       activate();
     });
 
-    this.el.appendChild(this.button);
-    document.body.appendChild(this.el);
+    return btn;
   }
 
   containsTarget(target: EventTarget | null): boolean {
@@ -108,7 +119,7 @@ export class FloatingVisualPill {
   }
 
   private positionRelativeToAnchor(rect: PillAnchorRect, isTouchDevice: boolean): void {
-    const pillWidth = isTouchDevice ? 84 : 74;
+    const pillWidth = isTouchDevice ? 156 : 140;
     const pillHeight = isTouchDevice ? 34 : 28;
     const margin = 10;
     const vv = window.visualViewport;
