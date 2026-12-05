@@ -418,6 +418,51 @@ export class VisualGoogleSidebarView extends ItemView {
     }
   }
 
+  stageQuery(query: string, modeOverride?: SidebarGoogleMode): void {
+    const clean = query.trim();
+    if (!clean) return;
+    this.currentQuery = clean;
+    if (modeOverride) {
+      this.activeTab = modeOverride;
+      this.syncTabUi();
+    }
+    if (this.queryInputEl) {
+      this.queryInputEl.value = clean;
+    }
+    this.highlightActiveQueryChip();
+    this.renderQuickTagChips();
+
+    if (this.activeTab === "ai-mode") {
+      this.renderStagedAiPrompt(clean);
+    } else {
+      this.searchQuery(clean);
+    }
+  }
+
+  private renderStagedAiPrompt(query: string): void {
+    if (!this.googlePaneEl) return;
+    this.webviewEl = null;
+    this.googlePaneEl.empty();
+    const box = this.googlePaneEl.createDiv({ cls: "vni-sb-staged-box" });
+    box.createDiv({ text: "Selected text ready", cls: "vni-sb-staged-label" });
+    box.createDiv({ text: `“${query}”`, cls: "vni-sb-staged-quote" });
+    box.createDiv({
+      text: "Tap any prompt tag above (ELI5, Examples, UPSC…) to search with it, or run as-is:",
+      cls: "vni-sb-staged-hint",
+    });
+    const goBtn = box.createEl("button", {
+      text: "Search Google AI Mode",
+      cls: "mod-cta",
+      attr: { type: "button" },
+    });
+    goBtn.addEventListener("click", () => {
+      const latest = this.queryInputEl?.value.trim() || query;
+      if (latest) {
+        this.searchQuery(latest, undefined, "ai-mode");
+      }
+    });
+  }
+
   searchQuery(query: string, sourceGroup?: SidebarQueryGroup, modeOverride?: SidebarGoogleMode): void {
     const clean = query.trim();
     if (!clean) return;
